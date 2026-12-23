@@ -1,0 +1,12 @@
+# Your holdings, prices and logins. Never commit these.
+data/
+.env
+*.db
+*.db-*
+*.csv
+last-run.log
+
+__pycache__/
+.venv/
+venv/
+.idea/

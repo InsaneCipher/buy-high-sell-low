@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self' https://stocks.hyperionserver.uk; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Buy high, sell low</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body class="locked">
+
+<main id="gate" class="gate">
+  <form id="unlock" class="ticket">
+    <h1 class="wordmark">Buy high,<br>sell low</h1>
+    <p>Enter the password to ride.</p>
+    <label for="password">Password</label>
+    <div class="field">
+      <input id="password" type="password" autocomplete="current-password" required autofocus>
+      <button id="go" type="submit">Unlock</button>
+    </div>
+    <label class="remember"><input id="remember" type="checkbox" checked> Keep me logged in on this browser</label>
+    <p id="gate-message" role="alert"></p>
+  </form>
+  <svg id="gate-ride" class="gate-ride" aria-hidden="true"></svg>
+</main>
+
+<div id="app" hidden>
+  <header class="top">
+    <span class="wordmark">Buy high, sell low</span>
+    <span id="updated"></span>
+    <button id="lock" class="quiet" type="button">Lock</button>
+  </header>
+  <p id="sample" class="sample" hidden>These are made-up prices and holdings, so you can see how the site works.</p>
+
+  <nav class="tabs" aria-label="Pages">
+    <a href="#/ride">Ride</a>
+    <a href="#/map">Map</a>
+    <a href="#/levels">Highs and lows</a>
+    <a href="#/hindsight">Hindsight</a>
+  </nav>
+
+  <main>
+    <div data-page="ride">
+    <section class="sky" aria-label="Chart">
+      <div class="wrap">
+        <div class="headline">
+          <div>
+            <h1 id="subject"></h1>
+            <p id="figure" class="figure"></p>
+            <p id="change" class="change"></p>
+          </div>
+          <div class="controls">
+            <button id="back" class="quiet" type="button" hidden>Show everything</button>
+            <div id="modes" class="segments" role="group" aria-label="What to chart"></div>
+            <div id="ranges" class="segments" role="group" aria-label="Time range"></div>
+          </div>
+        </div>
+      </div>
+      <div class="wrap ride-wrap">
+        <svg id="ride" tabindex="0" role="img"></svg>
+        <div id="tip" class="tip" hidden><strong></strong><span></span><span></span></div>
+      </div>
+    </section>
+
+    <div class="wrap below">
+      <details class="numbers">
+        <summary>Show this chart as a table</summary>
+        <div class="scroll"><table><thead><tr><th scope="col">When</th><th scope="col" id="numbers-head"></th></tr></thead><tbody id="numbers"></tbody></table></div>
+      </details>
+
+      <section>
+        <h2>What you own</h2>
+        <p class="note">Pick one to put it on the track. Price is coloured against the previous close, worth against what you paid.</p>
+        <table class="holdings">
+          <thead><tr>
+            <th scope="col">Stock</th><th scope="col" class="spark-col">Latest day</th><th scope="col">Price</th>
+            <th scope="col">Worth</th><th scope="col">Profit</th>
+          </tr></thead>
+          <tbody id="holdings"></tbody>
+        </table>
+        <p id="sold" class="note" hidden></p>
+      </section>
+    </div>
+    </div>
+
+    <div class="wrap below" data-page="map" hidden>
+      <section>
+        <div class="page-head">
+          <div>
+            <h2>Where your money is</h2>
+            <p class="note">The bigger the tile, the more you have in it. Pick one to see its ride.</p>
+          </div>
+          <div id="spans" class="segments" role="group" aria-label="Colour by"></div>
+        </div>
+        <div id="map" class="map"></div>
+        <div class="legend"><span id="legend-low"></span><i aria-hidden="true"></i><span id="legend-high"></span></div>
+        <p id="map-note" class="note"></p>
+      </section>
+    </div>
+
+    <div class="wrap below" data-page="levels" hidden>
+      <section>
+        <h2 id="today-title">Today</h2>
+        <p class="note">Worked out from minute-by-minute prices. <span class="up">▲ Higher</span> or <span class="down">▼ lower</span> than the same figure the day before.</p>
+        <table class="holdings levels">
+          <thead><tr><th scope="col">Stock</th><th scope="col">Low</th><th scope="col">High</th><th scope="col">Average</th><th scope="col">Latest</th></tr></thead>
+          <tbody id="levels-day"></tbody>
+        </table>
+      </section>
+      <section>
+        <h2>This week</h2>
+        <p class="note"><span id="week-note"></span> <span id="week-key"><span class="up">▲ Higher</span> or <span class="down">▼ lower</span> than the week before.</span></p>
+        <table class="holdings levels">
+          <thead><tr><th scope="col">Stock</th><th scope="col">Low</th><th scope="col">High</th><th scope="col">Average</th><th scope="col">Latest</th></tr></thead>
+          <tbody id="levels-week"></tbody>
+        </table>
+      </section>
+      <section>
+        <div class="page-head">
+          <div>
+            <h2>Day by day</h2>
+            <p class="note"><span class="up">▲ Higher</span> or <span class="down">▼ lower</span> than the day before.</p>
+          </div>
+          <label class="choose">Show <select id="levels-pick"></select></label>
+        </div>
+        <table class="holdings levels">
+          <thead><tr><th scope="col">Day</th><th scope="col">Low</th><th scope="col">High</th><th scope="col">Average</th><th scope="col">Close</th></tr></thead>
+          <tbody id="levels-days"></tbody>
+        </table>
+      </section>
+    </div>
+
+    <div class="wrap below" data-page="hindsight" hidden>
+      <section>
+        <h2>Hindsight</h2>
+        <p class="note">Every trade, priced against today. Currency changes are included.</p>
+        <ul id="trades" class="trades"></ul>
+      </section>
+    </div>
+  </main>
+  <footer class="wrap">
+    <button id="everywhere" class="quiet" type="button">Log out on every device</button>
+    <p id="everywhere-message" class="down" role="alert"></p>
+  </footer>
+</div>
+</body>
+</html>
