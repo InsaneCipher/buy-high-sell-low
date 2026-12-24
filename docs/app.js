@@ -10,7 +10,7 @@ import { drawCalendar, drawBadges, noteVisit } from "./badges.js";
 import { drawWeek, drawComing } from "./week.js";
 import { drawDividends } from "./dividends.js";
 import { drawInside } from "./inside.js";
-import { marketsAt, shutFor, timeUntil } from "./market.js";
+import { marketsAt, marketsFor, phaseAt, timeUntil } from "./market.js";
 import { sortable, applySort } from "./sort.js";
 import { Ride, smooth, thin, drawGate, sparkline } from "./ride.js";
 
@@ -395,7 +395,7 @@ function drawRecords() {
 let kernelMood = null, kernelPick = 0, kernelDozing = null, awakeUntil = 0;
 function drawKernelSays(another = false) {
   const day = folio.series("1D", null, "value"), change = day.base > 0 ? day.change / day.base : 0, mood = moodFor(change);
-  const now = Date.now(), { open, next } = marketsAt(now), dozing = !open.length && now > awakeUntil;
+  const now = Date.now(), { open } = marketsAt(now), dozing = !open.length && now > awakeUntil;
   // Start on a different line each day, but keep it the same when you refresh.
   if (mood !== kernelMood || dozing !== kernelDozing) kernelPick = Math.floor(day.points.at(-1).t / 86400000);
   else if (another) kernelPick++;
@@ -405,13 +405,32 @@ function drawKernelSays(another = false) {
   $("kernel").setAttribute("aria-label", dozing ? "Kernel, asleep. Wake him up" : "Kernel the popcorn. Hear another line");
   const line = dozing ? mumbleFor(change, kernelPick) : lineFor(mood, change, kernelPick);
   if ($("kernel-line").textContent !== line) $("kernel-line").textContent = line;
-  const day0 = new Date(now).toISOString().slice(0, 10), holiday = !open.length && shutFor("London", day0) && shutFor("New York", day0);
-  const why = holiday && holiday !== "the weekend" ? `Closed for ${holiday}. ` : "";
-  // Before New York opens, that's the bell worth waiting for.
-  const newYork = open.find(s => s.market === "New York"), soon = next.open - now < 12 * 3600000;
-  $("kernel-clock").textContent = newYork ? `New York closes in ${timeUntil(newYork.close - now)}`
-    : open.length && !(soon && next.market === "New York") ? `${open[0].market} closes in ${timeUntil(open[0].close - now)}`
-    : `${why}${next.market} opens in ${timeUntil(next.open - now)}`;
+}
+
+// The same names and colours as Trading 212 (the colours are in style.css)
+const PHASES = { open: "Open", closed: "Closed", pre: "Pre-market", after: "After hours", overnight: "Overnight" };
+/** A clock for each market you have stocks in, set to when it next opens, or closes if it's open. UK time. */
+function drawClocks() {
+  const now = Date.now(), time = { hour: "2-digit", minute: "2-digit" }, day = t => when(t, DATE);
+  $("clocks").replaceChildren(...marketsFor(folio.holdings()).map(market => {
+    const { open: [open], next } = marketsAt(now, [market]), at = open ? open.close : next.open;
+    const [hour, minute] = when(at, time).split(":").map(Number), { phase, until } = phaseAt(market, now), item = el("li", `clock ${phase}`), text = el("span", "clock-text"), line = el("span");
+    const face = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    face.setAttribute("viewBox", "0 0 40 40");
+    face.setAttribute("aria-hidden", "true");
+    const add = (tag, attributes) => { const n = document.createElementNS(face.namespaceURI, tag); for (const [k, v] of Object.entries(attributes)) n.setAttribute(k, v); face.append(n); };
+    add("circle", { cx: 20, cy: 20, r: 18 });
+    add("line", { class: "hour", x1: 20, y1: 20, x2: 20, y2: 12, transform: `rotate(${(hour % 12) * 30 + minute / 2} 20 20)` });
+    add("line", { class: "minute", x1: 20, y1: 20, x2: 20, y2: 7.5, transform: `rotate(${minute * 6} 20 20)` });
+    line.append(`${open ? "Closes" : "Opens"} ${when(at, day(at) === day(now) ? time : { weekday: "short", ...time }).replace(",", "")}`);
+    const name = el("b", "", market);
+    // Open and closed are clear from the colour and the line below.
+    if (!["open", "closed"].includes(phase)) name.append(" ", el("span", "phase", PHASES[phase]));
+    text.append(name, line);
+    item.title = `${until && !open ? `${PHASES[phase]} until ${when(until, time)}. ` : ""}${market} ${open ? "closes" : "opens"} in ${timeUntil(at - now)}, UK time`;
+    item.append(face, text);
+    return item;
+  }));
 }
 
 /** The part of your portfolio you've chosen to ride: all of it, a pie or one stock. */
@@ -687,7 +706,7 @@ function render(data) {
     return [name, new Portfolio({ ...data, trades, instruments: data.instruments.filter(i => i.kind === "fx" || own.has(i.symbol)) })];
   }).filter(([, book]) => book.holdings().length));
   if (state.symbol && !folio.holding(state.symbol)) state.symbol = null;
-  $("updated").textContent = `Prices to ${when(data.updated * 1000, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
+  for (const node of document.querySelectorAll(".updated")) node.textContent = `Prices to ${when(data.updated * 1000, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
   $("sample").hidden = !data.sample;
   drawHoldings();
   drawTrades();
@@ -695,6 +714,7 @@ function render(data) {
   // New prices wait for the next ride, rather than interrupting this one.
   if (journey?.points.length && !journey.playing && (!journey.head || journey.finished)) setUpJourney();
   if (race?.times.length && !race.playing && (!race.head || race.finished)) setUpRace();
+  drawClocks();
   drawKernelSays();
   drawStockMap();
   drawInside(folio);
@@ -725,8 +745,9 @@ for (const table of document.querySelectorAll("table")) sortable(table);
 $("movers-less").onclick = () => { everyMover = false; drawMovers(); $("movers").lastChild.firstChild.focus(); };
 $("versus").onclick = () => { state.versus = !state.versus; remember(); drawChart(); };
 $("versus").title = "Compares you with putting the same money into VUAG on the same days";
-setInterval(() => folio && !document.hidden && drawKernelSays(), 15000);
-document.addEventListener("visibilitychange", () => folio && !document.hidden && drawKernelSays());
+const tick = () => { if (folio && !document.hidden) { drawClocks(); drawKernelSays(); } };
+setInterval(tick, 15000);
+document.addEventListener("visibilitychange", tick);
 $("kernel").onclick = () => {
   // Poke him and he's up for a minute, then he nods off again.
   if (!marketsAt(Date.now()).open.length) awakeUntil = Date.now() + 60000;

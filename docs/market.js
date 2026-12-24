@@ -1,4 +1,4 @@
-// When London and New York are open. Worked out from each exchange's own holiday rules,
+// When London, Amsterdam and New York are open. Worked out from each exchange's own holiday rules,
 // so there's no list of dates to keep up to date.
 const DAY = 86400000;
 const iso = ms => new Date(ms).toISOString().slice(0, 10);
@@ -25,6 +25,14 @@ const RULES = {
         [nth(y, 5, 1, 1), "Early May bank holiday"], [last(y, 5, 1), "Spring bank holiday"], [last(y, 8, 1), "Summer bank holiday"],
         [christmas + moved[0] * DAY, "Christmas Day"], [christmas + moved[1] * DAY, "Boxing Day"]],
       half: [lastWorkday(utc(y, 12, 24)), lastWorkday(utc(y, 12, 31))],
+    };
+  } },
+  Amsterdam: { zone: "Europe/Amsterdam", open: "09:00", close: "17:30", early: "14:05", days(y) {
+    // Holidays here don't move when they land on a weekend.
+    return {
+      shut: [[utc(y, 1, 1), "New Year's Day"], [easter(y) - 2 * DAY, "Good Friday"], [easter(y) + DAY, "Easter Monday"], [utc(y, 5, 1), "Labour Day"],
+        [utc(y, 12, 25), "Christmas Day"], [utc(y, 12, 26), "Boxing Day"]],
+      half: [utc(y, 12, 24), utc(y, 12, 31)],
     };
   } },
   "New York": { zone: "America/New_York", open: "09:30", close: "16:00", early: "13:00", days(y) {
@@ -70,10 +78,10 @@ export function session(market, day) {
   return { market, day, half, open: moment(day, rules.open, rules.zone), close: moment(day, half ? rules.early : rules.close, rules.zone) };
 }
 
-/** Which markets are open at a moment, and the next one to open. */
-export function marketsAt(now) {
+/** Which markets are open at a moment, and the next one to open. Give a market's name to ask about just that one. */
+export function marketsAt(now, markets = MARKETS) {
   const sessions = [];
-  for (let i = -1; i < 12; i++) for (const market of MARKETS) {
+  for (let i = -1; i < 12; i++) for (const market of markets) {
     const s = session(market, iso(now + i * DAY));
     if (s) sessions.push(s);
   }
@@ -83,14 +91,39 @@ export function marketsAt(now) {
   };
 }
 
+/**
+ * What a market is doing: "open", "closed", or for New York one of Trading 212's extra
+ * sessions. Its overnight hour and pre-market belong to the day that follows them, and
+ * there's no after-hours trading on a day that finishes early.
+ */
+export function phaseAt(market, now) {
+  for (let i = -1; i < 3; i++) {
+    const s = session(market, iso(now + i * DAY));
+    if (!s) continue;
+    const phases = [["open", s.open, s.close]];
+    if (market === "New York") {
+      const { zone } = RULES[market], eve = iso(Date.parse(`${s.day}T00:00Z`) - DAY), pre = moment(eve, "21:00", zone);
+      phases.push(["overnight", moment(eve, "20:00", zone), pre], ["pre", pre, s.open]);
+      if (!s.half) phases.push(["after", s.close, moment(s.day, "20:00", zone)]);
+    }
+    const found = phases.find(([, from, to]) => from <= now && now < to);
+    if (found) return { phase: found[0], until: found[2] };
+  }
+  return { phase: "closed" };
+}
+
+/** The markets your stocks trade on, from their Yahoo symbols. */
+const ENDINGS = { "": "New York", L: "London", AS: "Amsterdam" };
+export const marketsFor = stocks => MARKETS.filter(m => stocks.some(s => ENDINGS[s.symbol.split(".")[1] ?? ""] === m));
+
 /** Holidays and half days from a day onwards: [{ day, text }]. */
 export function closures(from, days) {
-  const list = [];
+  const list = [], and = names => new Intl.ListFormat("en-GB").format(names);
   for (let i = 0; i < days; i++) {
-    const day = iso(Date.parse(`${from}T00:00Z`) + i * DAY), names = MARKETS.map(m => shutFor(m, day));
-    if (names.includes("the weekend")) continue;
-    if (names[0] && names[0] === names[1]) list.push({ day, title: names[0], text: "London and New York are closed" });
-    else MARKETS.forEach((m, n) => names[n] && list.push({ day, title: names[n], text: `${m} is closed` }));
+    const day = iso(Date.parse(`${from}T00:00Z`) + i * DAY), shut = new Map();
+    for (const m of MARKETS) { const why = shutFor(m, day); if (why) shut.set(why, [...(shut.get(why) ?? []), m]); }
+    if (shut.has("the weekend")) continue;
+    for (const [title, markets] of shut) list.push({ day, title, text: `${and(markets)} ${markets.length === 1 ? "is" : "are"} closed` });
     const half = MARKETS.map(m => session(m, day)).filter(s => s?.half);
     if (half.length) list.push({ day, title: "Early finish", half });
   }

@@ -30,7 +30,7 @@
 <div id="app" hidden>
   <header class="top">
     <span class="wordmark">Buy high, sell low</span>
-    <span id="updated"></span>
+    <ul id="clocks" class="clocks" aria-label="Market opening times, UK time"></ul>
     <button id="lock" class="quiet" type="button">Lock</button>
   </header>
   <p id="sample" class="sample" hidden>These are made-up prices and holdings, so you can see how the site works.</p>
@@ -57,10 +57,11 @@
             <h1 id="subject"></h1>
             <p id="figure" class="figure"></p>
             <p id="change" class="change"></p>
+            <p class="updated"></p>
           </div>
           <div class="kernel">
             <button id="kernel" type="button" aria-label="Kernel the popcorn box. Hear something else"><svg id="kernel-art" class="kernel-art" aria-hidden="true"></svg></button>
-            <div id="kernel-says" class="bubble"><p id="kernel-line" aria-live="polite"></p><p id="kernel-clock" class="bubble-clock"></p></div>
+            <div id="kernel-says" class="bubble"><p id="kernel-line" aria-live="polite"></p></div>
           </div>
         </div>
         <div class="controls ride-controls">
@@ -385,6 +386,7 @@
     </div>
   </main>
   <footer class="wrap">
+    <p class="updated"></p>
     <button id="everywhere" class="quiet" type="button">Log out on every device</button>
     <p id="everywhere-message" class="down" role="alert"></p>
   </footer>
