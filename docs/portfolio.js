@@ -51,6 +51,18 @@ export class Portfolio {
     return this.trades.reduce((sum, x) => sum + (x.symbol === symbol && x.ts * 1000 <= t ? x.quantity : 0), 0);
   }
 
+  /** Shares you had at the end of a day, or the most you had if you sold them all during it. */
+  heldOn(symbol, day) {
+    const start = Date.parse(`${day}T00:00:00Z`), end = start + DAY - 1;
+    let held = this.quantity(symbol, start - 1), most = held;
+    for (const t of this.trades) {
+      if (t.symbol !== symbol || t.ts * 1000 < start || t.ts * 1000 > end) continue;
+      held += t.quantity;
+      most = Math.max(most, held);
+    }
+    return held > 1e-9 ? held : most > 1e-9 ? most : 0;
+  }
+
   /** Money put in minus money taken out, in pounds. */
   spent(t) {
     return this.trades.reduce((sum, x) => sum + (x.ts * 1000 <= t ? Math.sign(x.quantity) * x.gbp : 0), 0);
@@ -148,10 +160,15 @@ export class Portfolio {
   /**
    * Low, high, average and last for each of the past five days, and for the week.
    * `moves` compares each with the same figure a day (or a week) earlier. It's
-   * missing when there's nothing earlier to compare with.
+   * missing when there's nothing earlier to compare with. With `held`, a stock is
+   * measured by what that many shares were worth, in pounds.
    */
-  levels(symbol) {
-    const { points } = this.series("2W", symbol, symbol ? "price" : "value");
+  levels(symbol, held = 0) {
+    let { points } = this.series("2W", symbol, symbol ? "price" : "value");
+    if (symbol && held) {
+      const stock = this.all.get(symbol);
+      points = points.map(p => ({ t: p.t, y: p.y * held * this.rate(stock, p.t) }));
+    }
     // Money added or taken out isn't a rise or fall, so compare without it.
     const spent = new Map();
     if (!symbol) for (const p of points) spent.set(p, this.spent(p.t));
@@ -159,7 +176,7 @@ export class Portfolio {
     const mean = (list, f) => list.reduce((sum, p) => sum + f(p), 0) / list.length;
     const summary = (list, before) => {
       const low = list.reduce((a, b) => (b.y < a.y ? b : a)), high = list.reduce((a, b) => (b.y > a.y ? b : a));
-      const s = { low, high, average: mean(list, p => p.y), last: list.at(-1),
+      const s = { day: dayOf(list[0].t), low, high, average: mean(list, p => p.y), last: list.at(-1),
         net: { low: net(low), high: net(high), average: mean(list, net), last: net(list.at(-1)) } };
       if (before) s.moves = Object.fromEntries(Object.keys(s.net).map(k => [k, s.net[k] - before.net[k]]));
       return s;
@@ -171,7 +188,7 @@ export class Portfolio {
     const all = [...days.values()], daily = [];
     for (const list of all) daily.push(summary(list, daily.at(-1)));
     const earlier = all.length >= 10 ? summary(all.slice(-10, -5).flat()) : undefined;
-    return { days: daily.slice(-5), week: summary(all.slice(-5).flat(), earlier) };
+    return { every: daily, days: daily.slice(-5), week: summary(all.slice(-5).flat(), earlier) };
   }
 
   /** Profit already banked from sales: the total, minus what's still held. */

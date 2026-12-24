@@ -24,19 +24,34 @@ export function layout(items, width, height) {
   return tiles;
 }
 
-/** `describe` gives each tile its text; `limit` is the change that gets full colour. */
-export function drawMap(host, items, limit, describe, choose) {
+/** The biggest rise and the biggest fall, which get the strongest green and red. */
+export function extremes(items) {
+  const changes = items.map(i => i.change);
+  return { rise: Math.max(0, ...changes), fall: Math.max(0, ...changes.map(c => -c)) };
+}
+
+/** Green for a rise, red for a fall. Anything that rounds to 0.0% is neither. */
+export const tone = change => (Math.abs(change) < 0.0005 ? "still" : change > 0 ? "rose" : "fell");
+
+/** How bright that green or red should be, from 0% to 100%. */
+export function heat(change, { rise, fall }) {
+  return tone(change) === "still" ? "0%" : `${Math.round(Math.abs(change) / (change < 0 ? fall : rise) * 100)}%`;
+}
+
+/** `describe` gives each tile its text. */
+export function drawMap(host, items, describe, choose) {
   const width = host.clientWidth, height = host.clientHeight;
   if (!width || !items.length) return;
+  const scale = extremes(items);
   host.replaceChildren(...layout(items, width, height).map(({ item, x, y, w, h }) => {
     const { title, change, detail, label } = describe(item);
     const tile = document.createElement("button");
     tile.type = "button";
-    tile.className = `tile ${item.change < 0 ? "fell" : "rose"}`;
+    tile.className = `tile ${tone(item.change)}`;
     tile.title = label;
     tile.setAttribute("aria-label", label);
     Object.assign(tile.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
-    tile.style.setProperty("--heat", `${Math.round(Math.min(1, Math.abs(item.change) / limit) * 100)}%`);
+    tile.style.setProperty("--heat", heat(item.change, scale));
     // Fit the ticker to the tile. Very small tiles keep only their colour and tooltip.
     const size = Math.min(52, Math.max(14, Math.sqrt(w * h) / 6), (w - 12) / (title.length * 0.86), h - 10);
     tile.style.setProperty("--size", `${size.toFixed(1)}px`);

@@ -38,6 +38,7 @@
   <nav class="tabs" aria-label="Pages">
     <a href="#/ride">Ride</a>
     <a href="#/map">Map</a>
+    <a href="#/pie" id="pie-tab" hidden>Pie</a>
     <a href="#/levels">Highs and lows</a>
     <a href="#/hindsight">Hindsight</a>
   </nav>
@@ -56,19 +57,20 @@
             <button id="back" class="quiet" type="button" hidden>Show everything</button>
             <div id="modes" class="segments" role="group" aria-label="What to chart"></div>
             <div id="ranges" class="segments" role="group" aria-label="Time range"></div>
+            <div class="segments"><button class="smooth" type="button">Smooth</button><details class="steps"><summary><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M5 1.5v15M13 1.5v15"/><rect x="2.5" y="5" width="5" height="8" rx="1"/><rect x="10.5" y="4" width="5" height="6" rx="1"/></svg><span class="step-now"></span></summary><div class="step-menu" role="group" aria-label="Show a price every"><p>Show a price every</p></div></details></div>
           </div>
         </div>
       </div>
       <div class="wrap ride-wrap">
         <svg id="ride" tabindex="0" role="img"></svg>
-        <div id="tip" class="tip" hidden><strong></strong><span></span><span></span></div>
+        <div id="tip" class="tip" hidden><strong></strong><span></span><div></div></div>
       </div>
     </section>
 
     <div class="wrap below">
       <details class="numbers">
         <summary>Show this chart as a table</summary>
-        <div class="scroll"><table><thead><tr><th scope="col">When</th><th scope="col" id="numbers-head"></th></tr></thead><tbody id="numbers"></tbody></table></div>
+        <div class="scroll"><table><thead><tr><th scope="col" data-sort="when">When</th><th scope="col" data-sort="value"><span id="numbers-head">Value</span></th></tr></thead><tbody id="numbers"></tbody></table></div>
       </details>
 
       <section>
@@ -76,8 +78,9 @@
         <p class="note">Pick one to put it on the track. Price is coloured against the previous close, worth against what you paid.</p>
         <table class="holdings">
           <thead><tr>
-            <th scope="col">Stock</th><th scope="col" class="spark-col">Latest day</th><th scope="col">Price</th>
-            <th scope="col">Worth</th><th scope="col">Profit</th>
+            <th scope="col" data-sort="name">Stock</th><th scope="col" class="spark-col" data-sort="day">Latest day</th>
+            <th scope="col" data-sort="price" data-pct="day">Price</th><th scope="col" data-sort="worth">Worth</th>
+            <th scope="col" data-sort="profit" data-pct="profitPct">Profit</th>
           </tr></thead>
           <tbody id="holdings"></tbody>
         </table>
@@ -101,12 +104,67 @@
       </section>
     </div>
 
+    <div class="wrap below" data-page="pie" hidden>
+      <section>
+        <div class="page-head">
+          <div>
+            <h2 id="pie-name"></h2>
+            <p class="note">Each slice is a stock's share of the pie. The brightest green is your biggest rise since you bought, and the deepest red your biggest fall.</p>
+          </div>
+          <label id="pie-choose" class="choose" hidden>Show <select id="pie-pick"></select></label>
+        </div>
+        <div class="fair">
+          <svg id="wheel" class="wheel" role="group" aria-label="Your pie"></svg>
+          <dl id="pie-facts" class="facts"></dl>
+        </div>
+      </section>
+      <section>
+        <div class="page-head">
+          <div>
+            <h2>The pie's ride</h2>
+            <p class="note">Its profit over time, leaving out money you add.</p>
+          </div>
+          <div class="controls">
+            <div id="pie-ranges" class="segments" role="group" aria-label="Time range"></div>
+            <div class="segments"><button class="smooth" type="button">Smooth</button><details class="steps"><summary><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M5 1.5v15M13 1.5v15"/><rect x="2.5" y="5" width="5" height="8" rx="1"/><rect x="10.5" y="4" width="5" height="6" rx="1"/></svg><span class="step-now"></span></summary><div class="step-menu" role="group" aria-label="Show a price every"><p>Show a price every</p></div></details></div>
+          </div>
+        </div>
+        <p id="pie-change" class="change"></p>
+        <div id="pie-sky" class="sky pie-sky">
+          <div class="ride-wrap">
+            <svg id="pie-ride" tabindex="0" role="img"></svg>
+            <div id="pie-tip" class="tip" hidden><strong></strong><span></span><div></div></div>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>What's inside</h2>
+        <p class="note">Only shares bought by the pie are counted here. Pick one to find it on the wheel.</p>
+        <table class="holdings">
+          <thead><tr>
+            <th scope="col" data-sort="name">Stock</th><th scope="col" class="spark-col" data-sort="day">Latest day</th>
+            <th scope="col" data-sort="price" data-pct="day">Price</th><th scope="col" data-sort="worth">Worth</th>
+            <th scope="col" data-sort="profit" data-pct="profitPct">Profit</th>
+          </tr></thead>
+          <tbody id="pie-holdings"></tbody>
+        </table>
+      </section>
+    </div>
+
     <div class="wrap below" data-page="levels" hidden>
       <section>
-        <h2 id="today-title">Today</h2>
-        <p class="note">Worked out from minute-by-minute prices. <span class="up">▲ Higher</span> or <span class="down">▼ lower</span> than the same figure the day before.</p>
+        <div class="page-head">
+          <div>
+            <h2 id="today-title">Today</h2>
+            <p class="note"><span id="today-note"></span> <span class="up">▲ Higher</span> or <span class="down">▼ lower</span> than the same figure the day before.</p>
+          </div>
+          <div class="controls">
+            <div id="today-days" class="segments days" role="group" aria-label="Day"></div>
+            <div id="today-by" class="segments" role="group" aria-label="Show"></div>
+          </div>
+        </div>
         <table class="holdings levels">
-          <thead><tr><th scope="col">Stock</th><th scope="col">Low</th><th scope="col">High</th><th scope="col">Average</th><th scope="col">Latest</th></tr></thead>
+          <thead><tr><th scope="col" data-sort="name">Stock</th><th scope="col" data-sort="low" data-pct="lowPct">Low</th><th scope="col" data-sort="high" data-pct="highPct">High</th><th scope="col" data-sort="average" data-pct="averagePct">Av<span class="long">era</span>g<span class="long">e</span></th><th scope="col" data-sort="last" data-pct="lastPct"><span id="today-last">Latest</span></th></tr></thead>
           <tbody id="levels-day"></tbody>
         </table>
       </section>
@@ -114,7 +172,7 @@
         <h2>This week</h2>
         <p class="note"><span id="week-note"></span> <span id="week-key"><span class="up">▲ Higher</span> or <span class="down">▼ lower</span> than the week before.</span></p>
         <table class="holdings levels">
-          <thead><tr><th scope="col">Stock</th><th scope="col">Low</th><th scope="col">High</th><th scope="col">Average</th><th scope="col">Latest</th></tr></thead>
+          <thead><tr><th scope="col" data-sort="name">Stock</th><th scope="col" data-sort="low" data-pct="lowPct">Low</th><th scope="col" data-sort="high" data-pct="highPct">High</th><th scope="col" data-sort="average" data-pct="averagePct">Av<span class="long">era</span>g<span class="long">e</span></th><th scope="col" data-sort="last" data-pct="lastPct">Latest</th></tr></thead>
           <tbody id="levels-week"></tbody>
         </table>
       </section>
@@ -127,7 +185,7 @@
           <label class="choose">Show <select id="levels-pick"></select></label>
         </div>
         <table class="holdings levels">
-          <thead><tr><th scope="col">Day</th><th scope="col">Low</th><th scope="col">High</th><th scope="col">Average</th><th scope="col">Close</th></tr></thead>
+          <thead><tr><th scope="col" data-sort="name">Day</th><th scope="col" data-sort="low" data-pct="lowPct">Low</th><th scope="col" data-sort="high" data-pct="highPct">High</th><th scope="col" data-sort="average" data-pct="averagePct">Av<span class="long">era</span>g<span class="long">e</span></th><th scope="col" data-sort="last" data-pct="lastPct">Close</th></tr></thead>
           <tbody id="levels-days"></tbody>
         </table>
       </section>
@@ -137,7 +195,14 @@
       <section>
         <h2>Hindsight</h2>
         <p class="note">Every trade, priced against today. Currency changes are included.</p>
-        <ul id="trades" class="trades"></ul>
+        <table class="holdings trades">
+          <thead><tr>
+            <th scope="col" data-sort="when">Date</th><th scope="col" data-sort="name">Stock</th>
+            <th scope="col" class="wide" data-sort="price">Price</th><th scope="col" data-sort="then">Then</th>
+            <th scope="col" data-sort="now" data-pct="pct">Now</th><th scope="col" class="wide" data-sort="verdict">Verdict</th>
+          </tr></thead>
+          <tbody id="trades"></tbody>
+        </table>
       </section>
     </div>
   </main>

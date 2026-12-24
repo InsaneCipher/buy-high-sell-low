@@ -35,15 +35,18 @@ function structure(points, ground) {
   const group = svg("g");
   group.append(svg("path", { class: "timber", d }),
     svg("path", { class: "rail", d: line(points), transform: "translate(0 7)" }),
-    svg("path", { class: "track", d: line(points) }));
+    svg("path", { class: "track", d: line(points) }),
+    svg("path", { class: "bulbs", d: line(points) }));
   return group;
 }
 
 function makeCart() {
-  const g = svg("g", { class: "cart" });
+  // The outer group follows the track, and the inner one hops.
+  const cart = svg("g", { class: "cart" }), g = svg("g", { class: "hop" });
+  cart.append(g);
   g.append(svg("rect", { x: -13, y: -17, width: 26, height: 12, rx: 3 }),
     svg("circle", { cx: -7, cy: -4, r: 3.5 }), svg("circle", { cx: 7, cy: -4, r: 3.5 }));
-  return g;
+  return cart;
 }
 function placeCart(cart, points, x) {
   const a = Math.max(points[0][0], x - 12), b = Math.min(points.at(-1)[0], x + 12);
@@ -59,14 +62,58 @@ function niceTicks(min, max, count) {
   return ticks;
 }
 
+/**
+ * Keeps one price every `step` minutes, on the clock (10:00, 10:05 and so on),
+ * plus the last price of each day. Trades move to the next price that's kept.
+ */
+export function thin(points, step) {
+  if (step <= 1) return points;
+  const kept = [], bucket = p => Math.floor(p.t / (step * 60000));
+  let waiting = [];
+  points.forEach((p, i) => {
+    const next = points[i + 1];
+    if (p.trades) waiting.push(...p.trades);
+    const first = !i || bucket(points[i - 1]) !== bucket(p), closing = !next || next.t - p.t >= 30 * 60000;
+    if (!first && !closing) return;
+    kept.push(waiting.length ? { ...p, trades: waiting } : p);
+    waiting = [];
+  });
+  return kept;
+}
+
+/**
+ * Gives each point a smoothed height, `s`, averaged over `reach` points either
+ * side. The real value stays in `y`. Averages never cross a night or a trade,
+ * and shrink near the ends, so the track still starts and finishes on real prices.
+ */
+export function smooth(points, reach) {
+  let start = 0;
+  for (let i = 1; i <= points.length; i++) {
+    if (i < points.length && points[i].t - points[i - 1].t < 30 * 60000 && !points[i].trades) continue;
+    const sums = [0];
+    for (let k = start; k < i; k++) sums.push(sums.at(-1) + points[k].y);
+    for (let k = start; k < i; k++) {
+      const r = Math.min(reach, k - start, i - 1 - k), at = k - start;
+      points[k].s = (sums[at + r + 1] - sums[at - r]) / (2 * r + 1);
+    }
+    start = i;
+  }
+}
+
 export class Ride {
   constructor(node, tip) {
     Object.assign(this, { node, tip, index: null });
     node.addEventListener("pointermove", e => this.hover(e));
     node.addEventListener("pointerdown", e => this.hover(e));
+    node.addEventListener("click", () => this.hop());
     node.addEventListener("pointerleave", () => this.rest());
     node.addEventListener("blur", () => this.rest());
     node.addEventListener("keydown", e => {
+      if (e.key === " ") {
+        e.preventDefault();
+        if (!e.repeat) this.hop();
+        return;
+      }
       const last = this.points.length - 1, step = e.shiftKey ? 10 : 1;
       const target = { ArrowLeft: (this.index ?? last) - step, ArrowRight: (this.index ?? last) + step, Home: 0, End: last }[e.key];
       if (target === undefined) return;
@@ -88,13 +135,14 @@ export class Ride {
     if (!width) return;
     const small = width < 600;
     const box = { left: small ? 66 : 70, right: width - 18, top: 58, bottom: height - 34 };
-    const ys = series.points.map(p => p.y).concat(series.opening ?? []);
+    const high = p => p.s ?? p.y;
+    const ys = series.points.map(high).concat(series.opening ?? []);
     let min = Math.min(...ys), max = Math.max(...ys);
     const room = (max - min || Math.abs(max) * 0.02 || 1);
     min -= room * 0.28; // leaves some structure under the lowest dip
     const X = i => box.left + (box.right - box.left) * (series.points.length > 1 ? i / (series.points.length - 1) : 1);
     const Y = v => box.bottom - (v - min) / (max - min) * (box.bottom - box.top);
-    this.points = series.points.map((p, i) => [X(i), Y(p.y)]);
+    this.points = series.points.map((p, i) => [X(i), Y(high(p))]);
 
     node.setAttribute("viewBox", `0 0 ${width} ${height}`);
     node.replaceChildren();
@@ -179,21 +227,51 @@ export class Ride {
     this.index = index;
     const [x, y] = this.points[index];
     placeCart(this.cart, this.points, x);
-    const [strong, ...lines] = this.tip.children;
+    const [value, time, trades] = this.tip.children;
     const text = this.format.tip(this.series.points[index]);
-    strong.textContent = text[0];
-    lines.forEach((node, i) => { node.textContent = text[i + 1]; node.hidden = !text[i + 1]; });
+    value.textContent = text.value;
+    time.textContent = text.time;
+    trades.replaceChildren(...text.trades);
+    trades.hidden = !text.trades.length;
     this.tip.hidden = false;
     const w = this.tip.offsetWidth, h = this.tip.offsetHeight, max = this.node.clientWidth - w;
     let left = x + 22;
     if (left > max) left = x - w - 22;
-    this.tip.style.transform = `translate(${Math.max(0, Math.min(max, left))}px, ${Math.max(0, y - h - 22)}px)`;
+    // Above the cart if it fits, beside it if there's space, and otherwise below.
+    let top = y - h - 22;
+    if (top < 0) top = left >= 0 && left <= max ? 0 : y + 16;
+    this.tip.style.transform = `translate(${Math.max(0, Math.min(max, left))}px, ${top}px)`;
   }
 
   rest() {
     this.index = null;
     this.tip.hidden = true;
     if (this.points) placeCart(this.cart, this.points, this.points.at(-1)[0]);
+  }
+
+  /** A little jump. Do it again in mid-air for a somersault. */
+  hop() {
+    if (!this.cart || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const body = this.cart.firstChild, flying = this.jump?.playState === "running" && this.jump.effect.target === body;
+    if (flying && this.flipped) return;
+    const from = flying ? getComputedStyle(body).transform : "none";
+    this.jump?.cancel();
+    this.flipped = flying;
+    body.style.transformOrigin = "0px -11px";
+    this.jump = body.animate(flying ? [
+      { transform: from, easing: "ease-out" },
+      { transform: "translateY(-46px) rotate(180deg)", offset: 0.45, easing: "ease-in" },
+      { transform: "translateY(0) rotate(360deg)", offset: 0.88 },
+      { transform: "translateY(2px) scale(1.12, .82) rotate(360deg)", offset: 0.93 },
+      { transform: "translateY(0) rotate(360deg)" },
+    ] : [
+      { transform: "none" },
+      { transform: "translateY(2px) scale(1.1, .82)", offset: 0.12, easing: "ease-out" },
+      { transform: "translateY(-32px)", offset: 0.48, easing: "ease-in" },
+      { transform: "none", offset: 0.84 },
+      { transform: "translateY(2px) scale(1.12, .82)", offset: 0.91 },
+      { transform: "none" },
+    ], { duration: flying ? 700 : 480 });
   }
 
   /** One trip along the track, right after unlocking. */
@@ -227,7 +305,8 @@ export function drawGate(node) {
 
 export function sparkline(values, previous) {
   const w = 130, h = 36, pad = 3;
-  const node = svg("svg", { class: "spark", viewBox: `0 0 ${w} ${h}`, "aria-hidden": "true" });
+  const way = values.at(-1) > previous ? " rising" : values.at(-1) < previous ? " sinking" : "";
+  const node = svg("svg", { class: "spark" + way, viewBox: `0 0 ${w} ${h}`, "aria-hidden": "true" });
   const min = Math.min(previous, ...values), span = Math.max(previous, ...values) - min || 1;
   const Y = v => h - pad - (v - min) / span * (h - 2 * pad), step = Math.max(1, Math.floor(values.length / 65));
   const thin = values.filter((_, i) => i % step === 0 || i === values.length - 1);

@@ -26,6 +26,8 @@ DATA = ROOT / "data"
 DB, LOCAL, EXPORTS = DATA / "portfolio.db", DATA / "local.json", DATA / "trading212"
 # Optional corrections, e.g. {"IE00BFMXXD54": "VUAG.L"}
 SYMBOLS = DATA / "symbols.json"
+# Which stocks are in your pies, e.g. {"My pie": ["NVDA", "AAPL", "MSFT"]}
+PIES = DATA / "pies.json"
 
 SCHEMA = """
 -- Everything the site needs. Times are UTC. The database stays on your machine.
@@ -300,6 +302,33 @@ def fetch_prices():
 
 # ---- 3. JSON ----
 
+def tag_pies(trades, labels):
+    """Mark the trades a pie made. Trading 212's export doesn't say, but a pie
+    trades several of its stocks on the same day, which one-off purchases don't."""
+    if not PIES.exists():
+        return
+    try:
+        pies = json.loads(PIES.read_text("utf-8-sig"))
+        pies = {str(name): {str(s).upper() for s in stocks} for name, stocks in pies.items()}
+    except (ValueError, AttributeError, TypeError) as error:
+        print(f"Skipped your pies, because {PIES} isn't written correctly: {error}")
+        return
+    for name, stocks in pies.items():
+        batches = {}
+        for trade in trades:
+            if labels[trade["symbol"]].upper() in stocks and "pie" not in trade:
+                key = (trade["ts"] // 86400, trade["quantity"] > 0)
+                batches.setdefault(key, {}).setdefault(trade["symbol"], []).append(trade)
+        for batch in batches.values():
+            if len(batch) < min(3, len(stocks)):
+                continue
+            times = sorted(t["ts"] for same in batch.values() for t in same)
+            middle = times[len(times) // 2]
+            for same in batch.values():
+                # If you also bought one of these yourself that day, take the one made with the rest.
+                min(same, key=lambda t: abs(t["ts"] - middle))["pie"] = name
+
+
 def load(db):
     meta = dict(db.execute("SELECT key, value FROM meta"))
     instruments = []
@@ -317,6 +346,7 @@ def load(db):
         })
     trades = [dict(zip(("symbol", "ts", "quantity", "price", "gbp"), row)) for row in
               db.execute("SELECT symbol, ts, quantity, price, gbp_amount FROM trades ORDER BY ts")]
+    tag_pies(trades, {i["symbol"]: i["label"] for i in instruments})
     missing = [i["symbol"] for i in instruments if not i["daily"]["c"]]
     if missing or "updated" not in meta:
         sys.exit("There are no prices yet for: " + (", ".join(missing) or "anything")
