@@ -19,6 +19,8 @@ export function drawWeek(folio) {
   const short = day => when(noon(day), { day: "numeric", month: "short" }), weekday = d => when(noon(d.day), { weekday: "long" });
   $("week-title").textContent = back === 0 ? (left ? "Your week so far" : "Your week") : back === 1 ? "The week before" : `Week of ${short(chosen.monday)}`;
   $("week-dates").textContent = first === last ? when(noon(first), { weekday: "long", day: "numeric", month: "long" }) : `${when(noon(first), { weekday: "long", day: "numeric", month: "short" })} to ${when(noon(last), { weekday: "long", day: "numeric", month: "short" })}`;
+  const from = chosen.before ? `${when(noon(chosen.before.day), { weekday: "long" })}'s close on ${short(chosen.before.day)}` : "your first purchase";
+  $("week-dates").textContent += `, counted from ${from}`;
   $("week-older").disabled = back === weeks.length - 1;
   $("week-newer").disabled = back === 0;
   $("week-older").onclick = () => { back++; drawWeek(folio); };

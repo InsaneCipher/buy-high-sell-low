@@ -234,8 +234,13 @@ export class Portfolio {
       times = times.filter(t => t >= from.getTime());
       start = times[0];
     } else {
-      const days = minutes.slice(-{ "1D": 1, "1W": 5, "2W": 10 }[range]);
-      const from = Date.parse(`${days[0]}T00:00:00Z`);
+      const size = { "1D": 1, "1W": 5, "2W": 10 }[range];
+      let from = Date.parse(`${minutes.slice(-size)[0]}T00:00:00Z`);
+      if (range !== "1D") {
+        // Every stock's week starts on the same day, even if some haven't opened yet today.
+        const shared = Date.parse(`${this.minuteDays(this.stocks).slice(-size)[0]}T00:00:00Z`);
+        if (times.at(-1) >= shared) from = shared;
+      }
       times = times.filter(t => t >= from);
       // Measure from the close before the first day on the chart.
       start = sources.flatMap(i => i.daily.t).filter(t => t < from).reduce((a, b) => Math.max(a, b), 0) || times[0];
@@ -377,8 +382,11 @@ export class Portfolio {
     }, new Map());
     const all = [...days.values()], daily = [];
     for (const list of all) daily.push(summary(list, daily.at(-1)));
-    const earlier = all.length >= 10 ? summary(all.slice(-10, -5).flat()) : undefined;
-    return { every: daily, days: daily.slice(-5), week: summary(all.slice(-5).flat(), earlier) };
+    // The same five days for every stock, then the five before them.
+    const calendar = this.minuteDays(this.stocks), within = span => all.filter(list => span.includes(dayOf(list[0].t)));
+    const now = within(calendar.slice(-5)), then = calendar.length >= 10 ? within(calendar.slice(-10, -5)) : [];
+    const earlier = then.length >= 4 ? summary(then.flat()) : undefined;
+    return { every: daily, days: daily.slice(-5), week: summary((now.length ? now : all.slice(-5)).flat(), earlier) };
   }
 
   /** Profit already banked from sales: the total, minus what's still held. */

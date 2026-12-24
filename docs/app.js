@@ -362,7 +362,7 @@ function drawStockMap() {
   $("legend-high").textContent = rise < 0.0005 ? "No rises" : `▲ ${percent(rise)}, biggest rise`;
   $("map-note").textContent = span === "bought"
     ? "Change in pounds since you bought, including currency changes."
-    : `Change in share price ${span === "day" ? "since the previous close" : "over the last five trading days"}.`;
+    : `Change in share price ${span === "day" ? "since the previous close" : `since the close on ${when(folio.series("1W", list[0].symbol, "price").start, { weekday: "long", day: "numeric", month: "long" })}`}.`;
 }
 
 /** The plaques on the Records tab. A record set on the latest day gets a "New" ribbon. */
