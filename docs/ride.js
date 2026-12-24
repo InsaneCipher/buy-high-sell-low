@@ -136,7 +136,7 @@ export class Ride {
     const small = width < 600;
     const box = { left: small ? 66 : 70, right: width - 18, top: 58, bottom: height - 34 };
     const high = p => p.s ?? p.y;
-    const ys = series.points.map(high).concat(series.opening ?? []);
+    const ys = series.points.map(high).concat(series.opening ?? [], series.rival ? series.points.map(p => p.m) : []);
     let min = Math.min(...ys), max = Math.max(...ys);
     const room = (max - min || Math.abs(max) * 0.02 || 1);
     min -= room * 0.28; // leaves some structure under the lowest dip
@@ -158,6 +158,7 @@ export class Ride {
       node.append(svg("line", { class: "zero", x1: box.left, x2: box.right, y1: y, y2: y }),
         svg("text", { class: "axis halo", ...this.clearSpot(y, box) }, "Previous close"));
     }
+    if (series.rival) node.append(svg("path", { class: "rival", d: line(series.points.map((p, i) => [X(i), Y(p.m)])) }));
     node.append(svg("line", { class: "ground", x1: 0, x2: width, y1: box.bottom, y2: box.bottom }));
     this.timeLabels(X, box, small);
 

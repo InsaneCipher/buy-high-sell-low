@@ -37,9 +37,14 @@
 
   <nav class="tabs" aria-label="Pages">
     <a href="#/ride">Ride</a>
+    <a href="#/journey">Journey</a>
+    <a href="#/race">Race</a>
     <a href="#/map">Map</a>
     <a href="#/pie" id="pie-tab" hidden>Pie</a>
+    <a href="#/week">This week</a>
+    <a href="#/dividends">Dividends</a>
     <a href="#/levels">Highs and lows</a>
+    <a href="#/records">Records</a>
     <a href="#/hindsight">Hindsight</a>
   </nav>
 
@@ -53,13 +58,19 @@
             <p id="figure" class="figure"></p>
             <p id="change" class="change"></p>
           </div>
-          <div class="controls">
-            <button id="back" class="quiet" type="button" hidden>Show everything</button>
-            <div id="modes" class="segments" role="group" aria-label="What to chart"></div>
-            <div id="ranges" class="segments" role="group" aria-label="Time range"></div>
-            <div class="segments"><button class="smooth" type="button">Smooth</button><details class="steps"><summary><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M5 1.5v15M13 1.5v15"/><rect x="2.5" y="5" width="5" height="8" rx="1"/><rect x="10.5" y="4" width="5" height="6" rx="1"/></svg><span class="step-now"></span></summary><div class="step-menu" role="group" aria-label="Show a price every"><p>Show a price every</p></div></details></div>
+          <div class="kernel">
+            <button id="kernel" type="button" aria-label="Kernel the popcorn box. Hear something else"><svg id="kernel-art" class="kernel-art" aria-hidden="true"></svg></button>
+            <div id="kernel-says" class="bubble"><p id="kernel-line" aria-live="polite"></p><p id="kernel-clock" class="bubble-clock"></p></div>
           </div>
         </div>
+        <div class="controls ride-controls">
+          <button id="back" class="quiet" type="button" hidden>Show everything</button>
+          <div id="modes" class="segments" role="group" aria-label="What to chart"></div>
+          <div id="ranges" class="segments" role="group" aria-label="Time range"></div>
+          <div class="segments"><button class="smooth" type="button">Smooth</button><details class="steps"><summary><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M5 1.5v15M13 1.5v15"/><rect x="2.5" y="5" width="5" height="8" rx="1"/><rect x="10.5" y="4" width="5" height="6" rx="1"/></svg><span class="step-now"></span></summary><div class="step-menu" role="group" aria-label="Show a price every"><p>Show a price every</p></div></details></div>
+          <div class="segments"><button id="versus" class="versus" type="button">vs VUAG</button></div>
+        </div>
+        <p id="versus-line" class="versus-line" hidden></p>
       </div>
       <div class="wrap ride-wrap">
         <svg id="ride" tabindex="0" role="img"></svg>
@@ -86,7 +97,142 @@
         </table>
         <p id="sold" class="note" hidden></p>
       </section>
+
+      <section id="movers-section">
+        <h2>What moved it</h2>
+        <p id="movers-story" class="movers-story"></p>
+        <ul id="movers" class="movers"></ul>
+        <button id="movers-less" class="movers-less" type="button" hidden>Show fewer</button>
+        <p id="movers-still" class="note" hidden></p>
+      </section>
+
+      <section id="split-section">
+        <h2>Shares or the pound?</h2>
+        <p id="split-story" class="movers-story"></p>
+        <ul id="split" class="movers split"></ul>
+        <p class="note">When the pound falls, shares priced in dollars and euros are worth more to you. Conversion fees on purchases count under exchange rates.</p>
+      </section>
     </div>
+    </div>
+
+    <div class="wrap below" data-page="journey" hidden>
+      <section>
+        <div class="page-head">
+          <div>
+            <h2>Your journey</h2>
+            <p class="note">Press play and ride every minute. The track is your profit, so buying more doesn't count as a climb.</p>
+          </div>
+          <div class="controls">
+            <label class="choose">Ride <select id="journey-who"></select></label>
+            <div id="journey-ranges" class="segments" role="group" aria-label="Time range"></div>
+          </div>
+        </div>
+        <div id="stage" class="stage">
+          <canvas id="journey" role="img" aria-label="An animated rollercoaster of your profit"></canvas>
+          <div class="hud">
+            <div><p id="journey-worth" class="hud-worth"></p><p id="journey-gain" class="hud-gain"></p></div>
+            <p id="journey-time" class="hud-time"></p>
+          </div>
+          <p id="journey-event" class="hud-event" role="status"></p>
+          <div id="rider" class="rider" aria-hidden="true">
+            <svg id="rider-art" class="kernel-art"></svg>
+            <svg class="rider-cart" viewBox="0 0 92 46"><path d="M4 4H70Q86 6 88 20L84 34H10Z"/><path class="trim" d="M8 14H84"/><circle cx="25" cy="37" r="7.5"/><circle cx="67" cy="37" r="7.5"/></svg>
+          </div>
+          <span id="rider-shout" class="shout" aria-hidden="true" hidden></span>
+          <button id="big-play" class="big-play" type="button" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
+          <div id="journey-end" class="journey-end" hidden></div>
+        </div>
+        <div class="deck">
+          <button id="play" class="play" type="button">Play</button>
+          <input id="scrub" type="range" min="0" value="0" step="1" aria-label="Position in the journey">
+          <div id="journey-speeds" class="segments" role="group" aria-label="Speed"></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="wrap below" data-page="race" hidden>
+      <section>
+        <div class="page-head">
+          <div>
+            <h2>The stock race</h2>
+            <p class="note">Every cart starts level, and its distance is how far the share price has moved.</p>
+          </div>
+          <div id="race-ranges" class="segments" role="group" aria-label="Time range"></div>
+        </div>
+        <div class="race-board">
+          <div class="race-head"><p id="race-call" class="race-call" role="status"></p><p id="race-time" class="race-time"></p></div>
+          <ol id="race" class="race"></ol>
+        </div>
+        <div class="deck">
+          <button id="race-play" class="play" type="button">Start the race</button>
+          <input id="race-scrub" type="range" min="0" value="0" step="1" aria-label="Position in the race">
+          <div id="race-speeds" class="segments" role="group" aria-label="Speed"></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="wrap below" data-page="week" hidden>
+      <section>
+        <div class="page-head">
+          <div>
+            <h2 id="week-title">Your week</h2>
+            <p id="week-dates" class="note"></p>
+          </div>
+          <div class="controls">
+            <button id="week-older" class="quiet" type="button">Earlier week</button>
+            <button id="week-newer" class="quiet" type="button">Later week</button>
+          </div>
+        </div>
+        <div class="roundup">
+          <svg id="week-art" class="kernel-art" aria-hidden="true"></svg>
+          <p id="week-says" class="bubble" aria-live="polite"></p>
+        </div>
+        <dl id="week-facts" class="facts four"></dl>
+      </section>
+      <section>
+        <h2>Coming up</h2>
+        <p id="coming-note" class="note"></p>
+        <ul id="coming" class="events"></ul>
+        <button id="coming-more" class="movers-less" type="button" hidden></button>
+      </section>
+    </div>
+
+    <div class="wrap below" data-page="dividends" hidden>
+      <section>
+        <h2>Dividends</h2>
+        <p id="dividends-note" class="note"></p>
+        <dl id="dividend-facts" class="facts four"></dl>
+        <ul id="dividends-missed" class="missed" hidden></ul>
+      </section>
+      <div id="dividends-known">
+        <section>
+          <h2>On the way</h2>
+          <p id="dividends-none" class="note">Nothing announced for your shares yet.</p>
+          <ul id="dividends-sure" class="events"></ul>
+        </section>
+        <section>
+          <h2>The next 12 months</h2>
+          <p class="own-key"><i class="sure"></i>Announced <i class="guess"></i>Expected</p>
+          <ul id="dividends-months" class="months"></ul>
+        </section>
+        <section>
+          <h2>Who pays what</h2>
+          <p class="note">You need to own a share before its cut-off day to get the payment.</p>
+          <table class="holdings plain">
+            <thead><tr><th scope="col" data-sort="name">Stock</th><th scope="col" class="wide" data-sort="times">Pays</th><th scope="col" data-sort="each">Each share</th><th scope="col" data-sort="cutoff">Cut-off</th><th scope="col" data-sort="year">Your year</th><th scope="col" class="wide" data-sort="yield">Yearly rate</th></tr></thead>
+            <tbody id="dividends-stocks"></tbody>
+          </table>
+          <p id="dividends-rest" class="note"></p>
+        </section>
+      </div>
+      <section>
+        <h2>Paid to you</h2>
+        <p id="payouts-none" class="note">Nothing yet. Payments show up here after you add a new Trading 212 export with dividends ticked.</p>
+        <table class="holdings plain">
+          <thead><tr><th scope="col" data-sort="name">Stock</th><th scope="col" data-sort="times">Times paid</th><th scope="col" data-sort="last">Last paid</th><th scope="col" data-sort="paid">Paid to you</th></tr></thead>
+          <tbody id="payouts"></tbody>
+        </table>
+      </section>
     </div>
 
     <div class="wrap below" data-page="map" hidden>
@@ -101,6 +247,16 @@
         <div id="map" class="map"></div>
         <div class="legend"><span id="legend-low"></span><i aria-hidden="true"></i><span id="legend-high"></span></div>
         <p id="map-note" class="note"></p>
+      </section>
+      <section id="inside-section" hidden>
+        <h2>What you really own</h2>
+        <p id="inside-story" class="movers-story"></p>
+        <p class="own-key"><i class="direct"></i>Your own shares <i class="via"></i><span id="inside-key"></span></p>
+        <div class="inside">
+          <div><h3>Companies</h3><ul id="inside-companies" class="owns"></ul></div>
+          <div><h3>Kinds of business</h3><ul id="inside-sectors" class="owns"></ul></div>
+        </div>
+        <p id="inside-note" class="note"></p>
       </section>
     </div>
 
@@ -191,6 +347,28 @@
       </section>
     </div>
 
+    <div class="wrap below" data-page="records" hidden>
+      <section>
+        <h2>Ride records</h2>
+        <p id="records-note" class="note"></p>
+        <dl id="records" class="plaques"></dl>
+      </section>
+      <section>
+        <h2>Badges</h2>
+        <p id="badges-note" class="note"></p>
+        <ul id="badges" class="badges"></ul>
+      </section>
+      <section>
+        <h2>Every day so far</h2>
+        <p id="calendar-note" class="note"></p>
+        <p id="calendar-day" class="calendar-day"></p>
+        <div class="calendar-scroll">
+          <div id="calendar-months" class="calendar-months" aria-hidden="true"></div>
+          <div id="calendar" class="calendar" role="group" aria-label="Your days. Use the arrow keys to move between them"></div>
+        </div>
+      </section>
+    </div>
+
     <div class="wrap below" data-page="hindsight" hidden>
       <section>
         <h2>Hindsight</h2>
@@ -198,7 +376,7 @@
         <table class="holdings trades">
           <thead><tr>
             <th scope="col" data-sort="when">Date</th><th scope="col" data-sort="name">Stock</th>
-            <th scope="col" class="wide" data-sort="price">Price</th><th scope="col" data-sort="then">Then</th>
+            <th scope="col" data-sort="shares">Shares</th><th scope="col" class="wide" data-sort="price">Price</th><th scope="col" data-sort="then">Then</th>
             <th scope="col" data-sort="now" data-pct="pct">Now</th><th scope="col" class="wide" data-sort="verdict">Verdict</th>
           </tr></thead>
           <tbody id="trades"></tbody>

@@ -5,7 +5,8 @@
 This one file does everything, and yfinance is all it needs installed:
   1. reads your Trading 212 exports (CSV) from data/trading212/
   2. downloads prices from Yahoo Finance into data/portfolio.db
-  3. writes data/local.json for the site
+  3. once a day, downloads results dates, dividends and what your funds hold
+  4. writes data/local.json for the site
 
 The data folder sits next to this file. It's safe to run every few minutes:
 trades are never counted twice, and a failed download keeps the last prices.
@@ -18,7 +19,7 @@ import sqlite3
 import sys
 import time
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -72,6 +73,44 @@ CREATE TABLE IF NOT EXISTS prices_1d (
     open REAL, high REAL, low REAL, close REAL NOT NULL, volume INTEGER,
     PRIMARY KEY (symbol, day)
 ) WITHOUT ROWID;
+
+-- What Yahoo says about each thing you own. Days are YYYY-MM-DD, or empty if unknown.
+CREATE TABLE IF NOT EXISTS details (
+    symbol       TEXT PRIMARY KEY REFERENCES instruments(symbol),
+    is_fund      INTEGER NOT NULL DEFAULT 0,
+    sector       TEXT,                  -- a company's sector, e.g. Technology
+    results_from TEXT,                  -- the next results are due between these days,
+    results_to   TEXT,                  -- which are the same day once it's settled
+    results_estimated INTEGER,          -- 1 if Yahoo is guessing the date, empty if it doesn't say
+    ex_day       TEXT,                  -- own the shares before this day to get the dividend
+    pay_day      TEXT
+);
+
+-- Every dividend a company has announced per share, whether or not you were paid it.
+CREATE TABLE IF NOT EXISTS dividends (
+    symbol TEXT NOT NULL REFERENCES instruments(symbol),
+    ex_day TEXT NOT NULL,
+    amount REAL NOT NULL,               -- per share, in the instrument's currency
+    PRIMARY KEY (symbol, ex_day)
+) WITHOUT ROWID;
+
+-- The dividends you were really paid, from your Trading 212 exports.
+CREATE TABLE IF NOT EXISTS payouts (
+    ref        TEXT PRIMARY KEY,
+    symbol     TEXT NOT NULL REFERENCES instruments(symbol),
+    ts         INTEGER NOT NULL,        -- unix seconds
+    gbp_amount REAL NOT NULL            -- after tax, and negative for a correction
+);
+
+-- What's inside your funds. kind is 'company' (Yahoo gives the biggest ten) or 'sector'.
+CREATE TABLE IF NOT EXISTS fund_parts (
+    fund   TEXT NOT NULL REFERENCES instruments(symbol),
+    kind   TEXT NOT NULL CHECK (kind IN ('company', 'sector')),
+    code   TEXT NOT NULL,               -- a Yahoo symbol, or a sector's name
+    name   TEXT NOT NULL,
+    weight REAL NOT NULL,               -- 0.08 means 8% of the fund
+    PRIMARY KEY (fund, kind, code)
+) WITHOUT ROWID;
 """
 
 # Rows that aren't trades. Anything else unknown is reported, never guessed.
@@ -80,6 +119,9 @@ IGNORED = ("deposit", "withdrawal", "dividend", "interest", "lending", "currency
 FX = {"USD": ("GBPUSD=X", "Pound to dollar"), "EUR": ("GBPEUR=X", "Pound to euro")}
 EURO_SUFFIX = {"NL": ".AS", "DE": ".DE", "FR": ".PA", "ES": ".MC", "IT": ".MI", "BE": ".BR",
                "FI": ".HE", "PT": ".LS", "AT": ".VI", "IE": ".IR"}
+# If Yahoo doesn't know what's in a fund, ask about one that holds the same shares.
+# VUSA is VUAG with its dividends paid out, and VOO follows the same index.
+SAME_SHARES = {"VUAG.L": ("VUSA.L", "VOO"), "VUSA.L": ("VUAG.L", "VOO")}
 
 
 # ---- 1. Trades ----
@@ -105,6 +147,20 @@ def number(row, column):
     return float(text)
 
 
+def moment(row):
+    when = datetime.fromisoformat((row.get("Time (UTC)") or row.get("Time") or "").strip())
+    return int((when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp())
+
+
+def pounds(row):
+    # Older files name the currency in the heading: Total (GBP).
+    if row.get("Total (GBP)"):
+        return number(row, "Total (GBP)")
+    if (row.get("Currency (Total)") or "").strip() == "GBP":
+        return number(row, "Total")
+    raise ValueError("the total isn't in pounds")
+
+
 def parse(row, overrides):
     """One CSV row as a trade, or None if it isn't one."""
     action = row["Action"].strip().lower()
@@ -117,27 +173,28 @@ def parse(row, overrides):
     else:
         raise ValueError(f"unknown action '{row['Action']}'")
 
-    when = datetime.fromisoformat((row.get("Time (UTC)") or row.get("Time") or "").strip())
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=timezone.utc)
     currency, price = row["Currency (Price / share)"].strip(), number(row, "Price / share")
     symbol = yahoo_symbol(row["Ticker"].strip(), row["ISIN"].strip(), currency, overrides)
     if currency == "GBX":
         currency, price = "GBP", price / 100
     if currency not in ("GBP", *FX):
         raise ValueError(f"prices in {currency} aren't supported yet")
-    # Older files name the currency in the heading: Total (GBP).
-    if row.get("Total (GBP)"):
-        total = number(row, "Total (GBP)")
-    elif row.get("Currency (Total)", "").strip() == "GBP":
-        total = number(row, "Total")
-    else:
-        raise ValueError("the total isn't in pounds")
     return {
         "ref": row["ID"].strip(), "symbol": symbol, "label": row["Ticker"].strip(),
-        "name": row["Name"].strip(), "currency": currency, "ts": int(when.timestamp()),
-        "quantity": sign * number(row, "No. of shares"), "price": price, "gbp": abs(total),
+        "name": row["Name"].strip(), "currency": currency, "ts": moment(row),
+        "isin": row["ISIN"].strip(),
+        "quantity": sign * number(row, "No. of shares"), "price": price, "gbp": abs(pounds(row)),
     }
+
+
+def parse_dividend(row):
+    """One CSV row as a dividend you were paid, or None if it isn't one."""
+    if not row["Action"].strip().lower().startswith("dividend"):
+        return None
+    ts, gbp, isin = moment(row), pounds(row), row["ISIN"].strip()
+    # Trading 212 leaves the ID empty on dividends, so make one that's the same every time.
+    return {"ref": (row.get("ID") or "").strip() or f"dividend-{ts}-{isin}-{gbp:.2f}",
+            "isin": isin, "label": row["Ticker"].strip(), "ts": ts, "gbp": gbp}
 
 
 def read_exports():
@@ -145,20 +202,22 @@ def read_exports():
     if not files:
         sys.exit(f"No CSV files found. Save your Trading 212 exports in {EXPORTS}")
     overrides = json.loads(SYMBOLS.read_text("utf-8")) if SYMBOLS.exists() else {}
-    trades, problems = {}, []
+    trades, dividends, problems = {}, {}, []
     for path in files:
         with path.open(encoding="utf-8-sig", newline="") as handle:
             for line, row in enumerate(csv.DictReader(handle), start=2):
                 try:
-                    trade = parse(row, overrides)
+                    trade, dividend = parse(row, overrides), parse_dividend(row)
                 except (KeyError, ValueError, AttributeError) as error:
                     problems.append(f"  {path.name}, line {line}: {error}")
                     continue
                 if trade:
                     trades[trade["ref"] or f"{trade['ts']}-{trade['symbol']}-{trade['quantity']}"] = trade
+                if dividend:
+                    dividends[dividend["ref"]] = dividend
     if problems:
         sys.exit("Nothing was imported, because these rows need a look:\n" + "\n".join(problems))
-    return trades
+    return trades, dividends
 
 
 def open_database():
@@ -175,7 +234,7 @@ def open_database():
 
 
 def import_trades():
-    trades = read_exports()
+    trades, dividends = read_exports()
     with closing(open_database()) as db, db:
         before = db.execute("SELECT COUNT(*) FROM trades").fetchone()[0]
         for ref, t in sorted(trades.items(), key=lambda item: item[1]["ts"]):
@@ -188,10 +247,25 @@ def import_trades():
             db.execute("INSERT OR IGNORE INTO trades (symbol, ts, quantity, price, gbp_amount, ref) "
                        "VALUES (?,?,?,?,?,?)",
                        (t["symbol"], t["ts"], t["quantity"], t["price"], t["gbp"], ref))
+        # Match dividends by ISIN, as some shares pay in a different currency from their price.
+        symbols = dict(db.execute("SELECT label, symbol FROM instruments WHERE kind='holding'"))
+        symbols.update({t["isin"]: t["symbol"] for t in trades.values()})
+        unmatched = set()
+        for d in dividends.values():
+            symbol = symbols.get(d["isin"]) or symbols.get(d["label"])
+            if symbol:
+                db.execute("INSERT OR IGNORE INTO payouts VALUES (?,?,?,?)", (d["ref"], symbol, d["ts"], d["gbp"]))
+            else:
+                unmatched.add(d["label"])
+        paid = db.execute("SELECT COUNT(*), SUM(gbp_amount) FROM payouts").fetchone()
         rows = db.execute("SELECT COUNT(*), COUNT(DISTINCT symbol), "
                           "SUM(CASE WHEN quantity > 0 THEN gbp_amount ELSE -gbp_amount END) FROM trades").fetchone()
         short = db.execute("SELECT symbol FROM trades GROUP BY symbol HAVING SUM(quantity) < -1e-6").fetchall()
     print(f"{rows[0] - before} new trades. In total: {rows[0]} trades in {rows[1]} stocks, £{rows[2]:,.2f} put in.")
+    if paid[0]:
+        print(f"Dividends paid to you: {paid[0]}, £{paid[1]:,.2f} in total.")
+    if unmatched:
+        print("Skipped dividends from stocks your files don't show you buying:", ", ".join(sorted(unmatched)))
     if short:
         print("You've sold more than the files show you buying, so an earlier export is missing for:",
               ", ".join(s for s, in short))
@@ -199,17 +273,19 @@ def import_trades():
 
 # ---- 2. Prices ----
 
+def strict(yf):
+    """Report failures instead of returning an empty table. Older versions use an argument."""
+    if not hasattr(yf, "config"):
+        return {"raise_errors": True}
+    yf.config.debug.hide_exceptions = False
+    return {}
+
+
 def bars(yf, symbol, currency, period, interval):
     """Rows of (timestamp, open, high, low, close, volume), in pounds, dollars or euros."""
-    # Report failures instead of returning an empty table. Older versions use an argument.
-    strict = {}
-    if hasattr(yf, "config"):
-        yf.config.debug.hide_exceptions = False
-    else:
-        strict["raise_errors"] = True
     ticker = yf.Ticker(symbol)
     frame = ticker.history(period=period, interval=interval, prepost=False,
-                           auto_adjust=False, actions=False, **strict)
+                           auto_adjust=False, actions=False, **strict(yf))
     quoted = (ticker.history_metadata or {}).get("currency", currency)
     # Yahoo quotes some London shares in pence.
     scale = 0.01 if quoted in ("GBp", "GBX") else 1
@@ -300,7 +376,119 @@ def fetch_prices():
         sys.exit("Yahoo didn't return anything. It may be limiting requests, so try again in a while.")
 
 
-# ---- 3. JSON ----
+# ---- 3. Results dates, dividends and funds ----
+
+def company_details(ticker):
+    """The next results and dividend, as Yahoo has them. Its dates can be missing or guesses."""
+    calendar = ticker.calendar or {}
+    results = sorted(d.isoformat() for d in calendar.get("Earnings Date") or [])
+    guess = calendar.get("Is Earnings Date Estimate")
+    days = [calendar.get(k) for k in ("Ex-Dividend Date", "Dividend Date")]
+    return (results[0] if results else None, results[-1] if results else None,
+            None if guess is None or not results else int(guess), *(d.isoformat() if d else None for d in days))
+
+
+def fund_parts(yf, symbol):
+    """(kind, code, name, weight) for a fund's biggest companies and all its sectors."""
+    problem = None
+    for source in (symbol, *SAME_SHARES.get(symbol, ())):
+        try:
+            fund = yf.Ticker(source).funds_data
+            parts = [("company", str(code), str(row["Name"]), float(row["Holding Percent"]))
+                     for code, row in fund.top_holdings.iterrows()]
+            parts += [("sector", key, key.replace("_", " "), float(weight))
+                      for key, weight in (fund.sector_weightings or {}).items()]
+            parts = [p for p in parts if math.isfinite(p[3]) and p[3] > 0]
+            if any(p[0] == "company" for p in parts):
+                return parts, source
+        except Exception as error:  # try the next one
+            problem = error
+    raise ValueError(f"Yahoo doesn't say what's in this fund. {problem or ''}".strip())
+
+
+def announced_dividends(ticker, today):
+    """(day, amount per share) for dividends with a date and amount but not yet due. An extra, so it can't fail."""
+    try:
+        actions = ticker.corporate_actions
+        return [(stamp.date().isoformat(), float(row["Amount"])) for stamp, row in actions.iterrows()
+                if "dividend" in str(row["Type"]).lower() and row["Amount"] > 0 and stamp.date().isoformat() > today]
+    except Exception:  # older versions of yfinance don't have it, and Yahoo doesn't always
+        return []
+
+
+def update_details(yf, db, symbol):
+    options, ticker = strict(yf), yf.Ticker(symbol)
+    info = ticker.info or {}
+    if not info.get("quoteType"):
+        raise ValueError("Yahoo sent an empty answer")
+    is_fund = info["quoteType"] in ("ETF", "MUTUALFUND")
+
+    history = ticker.history(period="2y", interval="1d", auto_adjust=False, actions=True, **options)
+    scale = 0.01 if (ticker.history_metadata or {}).get("currency") in ("GBp", "GBX") else 1
+    if "Dividends" in history:
+        db.executemany("INSERT OR REPLACE INTO dividends VALUES (?,?,?)",
+                       [(symbol, stamp.date().isoformat(), float(amount) * scale)
+                        for stamp, amount in history["Dividends"].items() if amount > 0])
+
+    if not is_fund:
+        # Announced dates can change, so replace the ones still to come.
+        today = datetime.now(timezone.utc).date().isoformat()
+        db.execute("DELETE FROM dividends WHERE symbol=? AND ex_day > ?", (symbol, today))
+        db.executemany("INSERT OR REPLACE INTO dividends VALUES (?,?,?)",
+                       [(symbol, day, amount * scale) for day, amount in announced_dividends(ticker, today)])
+
+    dates = (None,) * 5 if is_fund else company_details(ticker)
+    db.execute("INSERT OR IGNORE INTO details (symbol) VALUES (?)", (symbol,))
+    db.execute("UPDATE details SET is_fund=?, sector=COALESCE(?, sector) WHERE symbol=?",
+               (int(is_fund), info.get("sector"), symbol))
+    # Keep the last known dates when Yahoo leaves them out.
+    if dates[0]:
+        db.execute("UPDATE details SET results_from=?, results_to=?, results_estimated=? WHERE symbol=?",
+                   (*dates[:3], symbol))
+    if dates[3]:
+        db.execute("UPDATE details SET ex_day=?, pay_day=? WHERE symbol=?", (*dates[3:], symbol))
+
+    if not is_fund:
+        return f"results {dates[0] or 'not announced'}"
+    parts, source = fund_parts(yf, symbol)
+    db.execute("DELETE FROM fund_parts WHERE fund=?", (symbol,))
+    db.executemany("INSERT OR REPLACE INTO fund_parts VALUES (?,?,?,?,?)", [(symbol, *p) for p in parts])
+    companies = sum(p[0] == "company" for p in parts)
+    return f"{companies} biggest companies" + ("" if source == symbol else f", from {source}")
+
+
+def fetch_details():
+    """Once a day for each stock, or an hour after a failure. True if anything is new."""
+    import yfinance as yf
+
+    now = datetime.now(timezone.utc)
+    tomorrow = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    done = failures = 0
+    with closing(sqlite3.connect(DB)) as db:
+        later = {key: int(value) for key, value in db.execute(
+            "SELECT key, value FROM meta WHERE key LIKE 'details:%'")}
+        due = [symbol for symbol, in db.execute("SELECT symbol FROM instruments WHERE kind='holding' ORDER BY symbol")
+               if later.get(f"details:{symbol}", 0) <= now.timestamp()]
+        if due:
+            print("Fetching results dates, dividends and funds:")
+        for symbol in due:
+            again = now + timedelta(hours=1)
+            if failures < 3:  # after that Yahoo is probably limiting requests, so leave it alone
+                try:
+                    with db:
+                        summary = update_details(yf, db, symbol)
+                    print(f"  {symbol}: {summary}")
+                    again, done, failures = tomorrow, done + 1, 0
+                except Exception as error:
+                    failures += 1
+                    print(f"  {symbol}: failed, trying again in an hour. {error}")
+                time.sleep(0.3)
+            with db:
+                db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (f"details:{symbol}", str(int(again.timestamp()))))
+    return done > 0
+
+
+# ---- 4. JSON ----
 
 def tag_pies(trades, labels):
     """Mark the trades a pie made. Trading 212's export doesn't say, but a pie
@@ -331,6 +519,8 @@ def tag_pies(trades, labels):
 
 def load(db):
     meta = dict(db.execute("SELECT key, value FROM meta"))
+    details = {row[0]: row[1:] for row in db.execute(
+        "SELECT symbol, is_fund, sector, results_from, results_to, results_estimated, ex_day, pay_day FROM details")}
     instruments = []
     for symbol, label, name, currency, kind in db.execute(
             "SELECT symbol, label, name, currency, kind FROM instruments"):
@@ -344,8 +534,22 @@ def load(db):
             "daily": {"d": [r[0] for r in daily], "c": [round(r[1], 4) for r in daily]},
             "minute": {"t": [r[0] for r in minute], "c": [round(r[1], 4) for r in minute]},
         })
+        if symbol in details:
+            is_fund, sector, start, end, estimated, ex_day, pay_day = details[symbol]
+            instruments[-1].update({
+                "sector": sector,
+                "results": {"from": start, "to": end, "estimated": None if estimated is None else bool(estimated)} if start else None,
+                "nextDividend": {"exDay": ex_day, "payDay": pay_day} if ex_day else None,
+                "dividends": [{"exDay": day, "amount": round(amount, 6)} for day, amount in db.execute(
+                    "SELECT ex_day, amount FROM dividends WHERE symbol=? ORDER BY ex_day", (symbol,))],
+            })
+            if is_fund:
+                instruments[-1]["fund"] = [dict(zip(("kind", "code", "name", "weight"), row)) for row in db.execute(
+                    "SELECT kind, code, name, weight FROM fund_parts WHERE fund=? ORDER BY kind, weight DESC", (symbol,))]
     trades = [dict(zip(("symbol", "ts", "quantity", "price", "gbp"), row)) for row in
               db.execute("SELECT symbol, ts, quantity, price, gbp_amount FROM trades ORDER BY ts")]
+    payouts = [dict(zip(("symbol", "ts", "gbp"), row)) for row in
+               db.execute("SELECT symbol, ts, gbp_amount FROM payouts ORDER BY ts")]
     tag_pies(trades, {i["symbol"]: i["label"] for i in instruments})
     missing = [i["symbol"] for i in instruments if not i["daily"]["c"]]
     if missing or "updated" not in meta:
@@ -353,7 +557,7 @@ def load(db):
                  + ". Try again in a few minutes.")
     return meta.get("sample") == "1", {
         "updated": int(meta["updated"]), "sample": meta.get("sample") == "1",
-        "instruments": instruments, "trades": trades,
+        "instruments": instruments, "trades": trades, "payouts": payouts,
     }
 
 
@@ -395,7 +599,9 @@ def main():
     print(f"{datetime.now():%Y-%m-%d %H:%M:%S}")
     import_trades()
     fetch_prices()
-    write_json()
+    write_json()  # prices first, so the slower daily details never hold them up
+    if fetch_details():
+        write_json()
 
 
 if __name__ == "__main__":
