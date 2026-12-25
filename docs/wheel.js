@@ -19,6 +19,48 @@ function slice(from, to) {
   return `M${xy(HUB, from)}L${xy(RIM, from)}A${RIM} ${RIM} 0 ${big} 1 ${xy(RIM, end)}L${xy(HUB, end)}A${HUB} ${HUB} 0 ${big} 0 ${xy(HUB, from)}Z`;
 }
 
+// How far round the wheel has turned, and how fast it's going, in radians. They live out
+// here so a spin carries on when the wheel is redrawn with new prices.
+let turned = 0, speed = 0, before = 0, parts = [];
+const FASTEST = 30;
+
+/** Turns the slices. The cabins stay upright, like on a real Ferris wheel. */
+function turn() {
+  for (const { middle, spokes, cabin } of parts) {
+    spokes.setAttribute("transform", `rotate(${(turned * 180 / Math.PI).toFixed(2)} ${CX} ${CY})`);
+    cabin.setAttribute("transform", `translate(${xy(CABIN, middle + turned)})`);
+  }
+}
+
+/** Hides any cabin that would bump into a bigger stock's. */
+function settle() {
+  const hanging = [];
+  for (const { middle, arm, cabin } of parts) {
+    const [x, y] = at(CABIN, middle + turned), fits = hanging.every(([a, b]) => Math.abs(a - x) > 54 || Math.abs(b - y) > 30);
+    if (fits) hanging.push([x, y]);
+    for (const n of [arm, cabin]) n.style.display = fits ? "" : "none";
+  }
+}
+
+function roll(now) {
+  const time = Math.max(0, Math.min(0.05, (now - before) / 1000));
+  before = now;
+  turned = (turned + speed * time) % (2 * Math.PI);
+  // Air slows it while it's fast, and the bearings bring it to a stop.
+  speed = Math.max(0, speed - (speed * 0.5 + 0.35) * time);
+  turn();
+  if (speed) requestAnimationFrame(roll); else settle();
+}
+
+/** Gives the wheel a shove. Another one while it's moving makes it go faster. */
+export function spin() {
+  const push = 15 + Math.random() * 5;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { turned = Math.random() * 2 * Math.PI; turn(); settle(); return; }
+  const still = !speed;
+  speed = Math.min(FASTEST, speed + push);
+  if (still) { before = performance.now(); requestAnimationFrame(roll); }
+}
+
 /**
  * items: { symbol, label, value, change }, biggest first. `describe` gives the
  * three lines for the middle and a spoken label; it's called with null for the
@@ -46,26 +88,24 @@ export function drawWheel(node, items, picked, describe, choose) {
   const chosen = () => items.find(i => i.symbol === picked) ?? null;
 
   let angle = 0;
-  const cabins = [];
+  parts = [];
   const slices = items.map(item => {
-    const turn = item.value / total * 2 * Math.PI, from = angle, middleOf = angle + turn / 2;
-    angle += turn;
+    const width = item.value / total * 2 * Math.PI, from = angle, middleOf = angle + width / 2;
+    angle += width;
     const g = svg("g", {
       class: `slice ${tone(item.change)}${item.symbol === picked ? " on" : ""}`,
       tabindex: 0, role: "button", "aria-label": describe(item).label, "aria-pressed": item.symbol === picked,
     });
     g.style.setProperty("--heat", heat(item.change, scale));
-    g.append(svg("path", { class: "wedge", d: slice(from, from + turn) }));
-    // Skip a cabin that would bump into one that's already hanging.
-    const [x, y] = at(CABIN, middleOf);
-    if (cabins.every(([a, b]) => Math.abs(a - x) > 54 || Math.abs(b - y) > 30)) {
-      cabins.push([x, y]);
-      const [rx, ry] = at(RIM + 6, middleOf);
-      g.append(svg("line", { class: "arm", x1: rx, y1: ry, x2: x, y2: y }),
-        svg("rect", { class: "cabin", x: x - 25, y: y - 13, width: 50, height: 26, rx: 7 }),
-        svg("text", { class: "cabin-name", x, y: y + 4.5, "font-size": item.label.length > 4 ? 11 : 13 }, item.label));
-    }
-    g.addEventListener("pointerenter", () => say(item));
+    const spokes = svg("g"), cabin = svg("g"), [rx, ry] = at(RIM + 6, middleOf), [x, y] = at(CABIN, middleOf);
+    const arm = svg("line", { class: "arm", x1: rx, y1: ry, x2: x, y2: y });
+    spokes.append(svg("path", { class: "wedge", d: slice(from, from + width) }), arm);
+    cabin.append(svg("rect", { class: "cabin", x: -25, y: -13, width: 50, height: 26, rx: 7 }),
+      svg("text", { class: "cabin-name", x: 0, y: 4.5, "font-size": item.label.length > 4 ? 11 : 13 }, item.label));
+    g.append(spokes, cabin);
+    parts.push({ middle: middleOf, spokes, arm, cabin });
+    // Slices flying past the pointer shouldn't make the middle flicker.
+    g.addEventListener("pointerenter", () => { if (!speed) say(item); });
     g.addEventListener("pointerleave", () => say(chosen()));
     g.addEventListener("focus", () => say(item));
     g.addEventListener("blur", () => say(chosen()));
@@ -77,4 +117,6 @@ export function drawWheel(node, items, picked, describe, choose) {
   node.append(...slices, svg("circle", { class: "rim-bulbs", cx: CX, cy: CY, r: RIM + 5 }),
     svg("circle", { class: "hub", cx: CX, cy: CY, r: HUB - 3 }), ...middle);
   say(chosen());
+  turn();
+  settle();
 }

@@ -65,7 +65,7 @@ export class Journey {
 
   tick(now) {
     if (!this.playing) return;
-    const dt = Math.min(0.05, (now - this.before) / 1000), from = this.head;
+    const dt = Math.max(0, Math.min(0.05, (now - this.before) / 1000)), from = this.head;
     this.before = now;
     // Like a real coaster: slow up the hills, fast down them.
     this.head = Math.min(this.points.length - 1, from + this.rate * this.speed * clamp(1 - this.slope() * 0.5, 0.55, 1.9) * dt);

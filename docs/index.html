@@ -4,9 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self' https://stocks.hyperionserver.uk; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self' https://stocks.hyperionserver.uk; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Buy high, sell low</title>
-<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon/favicon.ico" sizes="48x48">
+<link rel="icon" href="favicon/favicon-32x32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="favicon/favicon-16x16.png" type="image/png" sizes="16x16">
+<link rel="apple-touch-icon" href="favicon/home-screen-iphone.png">
+<link rel="manifest" href="favicon/site.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Buy High">
+<meta name="theme-color" content="#52246b">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
 </head>
@@ -28,13 +34,15 @@
 </main>
 
 <div id="app" hidden>
+  <p id="sample" class="sample" hidden>These are made-up prices and holdings, so you can see how the site works.</p>
+  <div id="bar" class="bar">
   <header class="top">
     <span class="wordmark">Buy high, sell low</span>
+    <button id="market-dots" class="market-dots" type="button" aria-expanded="false" aria-controls="clocks"><span></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5L5 7l3.5-3.5"/></svg></button>
     <ul id="clocks" class="clocks" aria-label="Market opening times, UK time"></ul>
     <button id="lock" class="quiet" type="button">Lock</button>
+    <a id="game-link" href="#/games" class="game-link" title="Games" aria-label="Games"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 6.5h9a5 5 0 0 1 4.9 4l.9 4.6a2.7 2.7 0 0 1-4.7 2.2l-1.8-2.1H8.2l-1.8 2.1a2.7 2.7 0 0 1-4.7-2.2l.9-4.6a5 5 0 0 1 4.9-4ZM8 9v4M6 11h4"/><circle cx="15.2" cy="12.2" r=".6"/><circle cx="17.6" cy="9.8" r=".6"/></svg></a>
   </header>
-  <p id="sample" class="sample" hidden>These are made-up prices and holdings, so you can see how the site works.</p>
-
   <nav class="tabs" aria-label="Pages">
     <a href="#/ride">Ride</a>
     <a href="#/journey">Journey</a>
@@ -47,6 +55,7 @@
     <a href="#/records">Records</a>
     <a href="#/hindsight">Hindsight</a>
   </nav>
+  </div>
 
   <main>
     <div data-page="ride">
@@ -90,7 +99,7 @@
         <p class="note">Pick one to put it on the track. Price is coloured against the previous close, worth against what you paid.</p>
         <table class="holdings">
           <thead><tr>
-            <th scope="col" data-sort="name">Stock</th><th scope="col" class="spark-col" data-sort="day">Latest day</th>
+            <th scope="col" data-sort="name">Stock</th><th scope="col" class="region-col" data-sort="region">Region</th><th scope="col" class="spark-col" data-sort="day">Latest day</th>
             <th scope="col" data-sort="price" data-pct="day">Price</th><th scope="col" data-sort="worth">Worth</th>
             <th scope="col" data-sort="profit" data-pct="profitPct">Profit</th>
           </tr></thead>
@@ -250,14 +259,16 @@
         <p id="map-note" class="note"></p>
       </section>
       <section id="inside-section" hidden>
-        <h2>What you really own</h2>
-        <p id="inside-story" class="movers-story"></p>
-        <p class="own-key"><i class="direct"></i>Your own shares <i class="via"></i><span id="inside-key"></span></p>
-        <div class="inside">
-          <div><h3>Companies</h3><ul id="inside-companies" class="owns"></ul></div>
-          <div><h3>Kinds of business</h3><ul id="inside-sectors" class="owns"></ul></div>
+        <div class="page-head">
+          <div>
+            <h2>What you really own</h2>
+            <p id="inside-story" class="movers-story"></p>
+          </div>
+          <div id="inside-views" class="segments" role="group" aria-label="Split your money by"></div>
         </div>
-        <p id="inside-note" class="note"></p>
+        <div id="inside-bars" class="inside-bars"></div>
+        <p class="own-key"><i class="direct"></i>Your own shares <i class="via"></i><span id="inside-key"></span></p>
+        <ul id="inside-list" class="stakes"></ul>
       </section>
     </div>
 
@@ -271,7 +282,10 @@
           <label id="pie-choose" class="choose" hidden>Show <select id="pie-pick"></select></label>
         </div>
         <div class="fair">
-          <svg id="wheel" class="wheel" role="group" aria-label="Your pie"></svg>
+          <div class="wheel-box">
+            <svg id="wheel" class="wheel" role="group" aria-label="Your pie"></svg>
+            <button id="wheel-spin" class="wheel-spin" type="button" title="Spin" aria-label="Spin the wheel"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 10a6.5 6.5 0 1 1-2-4.7M15 1.8v3.9h-3.9"/></svg></button>
+          </div>
           <dl id="pie-facts" class="facts"></dl>
         </div>
       </section>
@@ -299,7 +313,7 @@
         <p class="note">Only shares bought by the pie are counted here. Pick one to find it on the wheel.</p>
         <table class="holdings">
           <thead><tr>
-            <th scope="col" data-sort="name">Stock</th><th scope="col" class="spark-col" data-sort="day">Latest day</th>
+            <th scope="col" data-sort="name">Stock</th><th scope="col" class="region-col" data-sort="region">Region</th><th scope="col" class="spark-col" data-sort="day">Latest day</th>
             <th scope="col" data-sort="price" data-pct="day">Price</th><th scope="col" data-sort="worth">Worth</th>
             <th scope="col" data-sort="profit" data-pct="profitPct">Profit</th>
           </tr></thead>
@@ -367,6 +381,120 @@
           <div id="calendar-months" class="calendar-months" aria-hidden="true"></div>
           <div id="calendar" class="calendar" role="group" aria-label="Your days. Use the arrow keys to move between them"></div>
         </div>
+      </section>
+    </div>
+
+    <div class="wrap below" data-page="games" hidden>
+      <section>
+        <h2>Games</h2>
+        <p class="note">For when the markets are shut. Nothing here touches your real shares.</p>
+        <ul class="games">
+          <li><a class="game-card" href="#/beat-the-ride">
+            <span class="game-art"><svg viewBox="0 0 320 130" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path class="posts" d="M20 98V130M60 78V130M100 90V130M140 58V130M180 32V130M220 48V130M260 84V130M300 66V130"/><path class="rise" d="M-5 108L20 98L60 78L100 90L140 58L180 32L220 48L260 84L300 66L325 52"/><g transform="translate(158 45) rotate(-33)"><rect class="cart" x="-19" y="-24" width="38" height="17" rx="5"/><circle class="wheel" cx="-10" cy="-5" r="5"/><circle class="wheel" cx="10" cy="-5" r="5"/></g></svg></span>
+            <b>Beat the ride</b><span>Buy the climbs and sell the drops.</span><span id="games-best" class="game-card-best"></span>
+          </a></li>
+          <li><a class="game-card" href="#/call-the-finish">
+            <span class="game-art"><svg viewBox="0 0 320 130" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect class="veil" x="160" y="0" width="170" height="130"/><path class="rise" d="M-5 88L20 82L50 94L80 66L110 74L160 52"/><path class="maybe" d="M160 52L325 14M160 52L325 60M160 52L325 106"/><circle class="wheel" cx="160" cy="52" r="7"/></svg></span>
+            <b>Call the finish</b><span>See 5 real minutes, then guess where 10 ends up.</span><span id="games-best-finish" class="game-card-best"></span>
+          </a></li>
+          <li><a class="game-card" href="#/higher-or-lower">
+            <span class="game-art"><svg viewBox="0 0 320 130" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path class="gain" d="M112 26L150 72H126V106H98V72H74Z"/><path class="drop" d="M208 106L246 60H222V26H194V60H170Z"/></svg></span>
+            <b>Higher or lower</b><span>Did the next one do better or worse?</span><span id="games-best-higher" class="game-card-best"></span>
+          </a></li>
+          <li><a class="game-card" href="#/whose-chart">
+            <span class="game-art"><svg viewBox="0 0 320 130" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path class="rise" d="M-5 96L30 84L62 92L96 58L130 70L166 40L200 56L236 28L272 44L325 18"/><text class="ask" x="160" y="118">?</text></svg></span>
+            <b>Whose chart is it?</b><span>Name the stock from its chart.</span><span id="games-best-whose" class="game-card-best"></span>
+          </a></li>
+          <li><a class="game-card" href="#/stock-snap">
+            <span class="game-art"><svg viewBox="0 0 320 130" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g transform="rotate(-7 118 65)"><rect class="face" x="80" y="18" width="70" height="94" rx="9"/><path class="rise" d="M90 82L104 66L116 74L140 44"/></g><g transform="rotate(6 200 65)"><rect class="card-back" x="166" y="18" width="70" height="94" rx="9"/><text class="ask" x="201" y="82">£</text></g></svg></span>
+            <b>Stock snap</b><span>Match each stock to its chart.</span><span id="games-best-snap" class="game-card-best"></span>
+          </a></li>
+          <li><a class="game-card" href="#/market-crash">
+            <span class="game-art"><svg viewBox="0 0 320 130" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect class="drop" x="30" y="12" width="66" height="20" rx="4"/><rect class="gain" x="100" y="12" width="58" height="20" rx="4"/><rect class="gain" x="162" y="12" width="66" height="20" rx="4"/><rect class="drop" x="232" y="12" width="58" height="20" rx="4"/><rect class="gain" x="30" y="36" width="110" height="20" rx="4"/><rect class="gain" x="144" y="36" width="70" height="20" rx="4"/><rect class="drop" x="218" y="36" width="72" height="20" rx="4"/><rect class="gain" x="30" y="60" width="60" height="20" rx="4"/><rect class="gain" x="178" y="60" width="112" height="20" rx="4"/><circle class="wheel" cx="168" cy="84" r="6"/><rect class="cart" x="125" y="108" width="70" height="13" rx="5"/></svg></span>
+            <b>Market crash</b><span>Smash through your own stocks.</span><span id="games-best-crash" class="game-card-best"></span>
+          </a></li>
+        </ul>
+      </section>
+    </div>
+
+    <div class="wrap below" data-page="beat-the-ride" hidden>
+      <section>
+        <a class="back" href="#/games">All games</a>
+        <h2>Beat the ride</h2>
+        <p class="note">You have £1,000 of pretend money and 60 seconds. Buy before a climb or sell before a drop, then close to bank what you've made. The longer you hold, the faster the cart goes.</p>
+        <div class="stage game-stage">
+          <canvas id="game-canvas" aria-hidden="true"></canvas>
+          <dl class="game-hud"><div><dt>Worth</dt><dd id="game-worth"></dd></div><div><dt>Time</dt><dd id="game-time"></dd></div><div><dt>Speed</dt><dd id="game-speed"></dd></div><div><dt>Your best</dt><dd id="game-best"></dd></div></dl>
+          <div id="game-rider" class="rider" aria-hidden="true">
+            <svg id="game-kernel" class="kernel-art"></svg>
+            <svg class="rider-cart" viewBox="0 0 92 46"><path d="M4 4H70Q86 6 88 20L84 34H10Z"/><path class="trim" d="M8 14H84"/><circle cx="25" cy="37" r="7.5"/><circle cx="67" cy="37" r="7.5"/></svg>
+          </div>
+          <div id="game-end" class="journey-end" role="status" hidden></div>
+        </div>
+        <div class="game-deck"><button id="game-go" class="play" type="button">Start</button><button id="game-buy" class="play buy" type="button" hidden>Buy</button><button id="game-sell" class="play sell" type="button" hidden>Sell</button><button id="game-close" class="play close" type="button" hidden>Close</button><p class="note">Keys: up arrow to buy, down arrow to sell, space to close. Tapping the track closes too.</p></div>
+      </section>
+    </div>
+
+    <div class="wrap below" data-page="call-the-finish" hidden>
+      <section>
+        <a class="back" href="#/games">All games</a>
+        <h2>Call the finish</h2>
+        <p class="note">Here are 10 real minutes from a stock you own, with the second half hidden. Guess the total change from the start to the end of the 10 minutes. A perfect guess is 1,000 points, and one right on the edge of the target is 500. The more the price swung in the first 5 minutes, the wider the target. Correct guesses in a row multiply your points.</p>
+        <div class="finish">
+          <dl class="finish-hud"><div><dt>Round</dt><dd id="finish-round"></dd></div><div><dt>Score</dt><dd id="finish-score"></dd></div><div><dt>If correct</dt><dd id="finish-streak"></dd></div><div><dt>Your best</dt><dd id="finish-best"></dd></div></dl>
+          <div class="finish-head">
+            <div><p id="finish-stock" class="finish-stock"></p><p id="finish-when" class="note"></p></div>
+            <div class="finish-given"><p id="finish-half" class="finish-half"></p><p id="finish-target" class="note"></p></div>
+          </div>
+          <svg id="finish-chart" class="finish-chart" aria-hidden="true"></svg>
+          <form id="finish-form" class="finish-form" novalidate>
+            <label for="finish-number">Change after all 10 minutes</label>
+            <div class="finish-row">
+              <div class="segments" role="group" aria-label="Up or down"><button id="finish-up" type="button">Up</button><button id="finish-down" type="button">Down</button></div>
+              <span class="finish-field"><input id="finish-number" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-describedby="finish-problem">%</span>
+              <button class="play" type="submit">Guess</button>
+            </div>
+            <p id="finish-problem" class="down" role="alert"></p>
+          </form>
+          <div id="finish-result" class="finish-result" hidden><div id="finish-text" role="status"></div><button id="finish-next" class="play" type="button">Next one</button></div>
+          <div id="finish-past" class="finish-past" hidden><h3>Your guesses</h3><ol id="finish-rounds" class="finish-rounds"></ol></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="wrap below" data-page="higher-or-lower" hidden>
+      <section>
+        <a class="back" href="#/games">All games</a>
+        <h2>Higher or lower</h2>
+        <p class="note">Two stocks, each in a random month from the past year. Did the second do better or worse? One wrong answer ends your run.</p>
+        <div id="higher" class="finish"></div>
+      </section>
+    </div>
+
+    <div class="wrap below" data-page="whose-chart" hidden>
+      <section>
+        <a class="back" href="#/games">All games</a>
+        <h2>Whose chart is it?</h2>
+        <p class="note">Faster answers score more. The dashed line is the price a year ago.</p>
+        <div id="whose" class="finish"></div>
+      </section>
+    </div>
+
+    <div class="wrap below" data-page="stock-snap" hidden>
+      <section>
+        <a class="back" href="#/games">All games</a>
+        <h2>Stock snap</h2>
+        <p class="note">Match each stock to its chart from the latest day. The % on both cards is your clue. Fewer turns is better.</p>
+        <div id="snap" class="finish"></div>
+      </section>
+    </div>
+
+    <div class="wrap below" data-page="market-crash" hidden>
+      <section>
+        <a class="back" href="#/games">All games</a>
+        <h2>Market crash</h2>
+        <p class="note">Break every brick. The more you own of a stock, the bigger it is and the more hits it takes. Catch the yellow drops for help.</p>
+        <div id="crash" class="finish"></div>
       </section>
     </div>
 

@@ -1,29 +1,95 @@
-// "What you really own" on the Map tab, looking inside your funds.
+// "What you really own" on the Map tab, looking inside your funds. One bar shows all your
+// money. When a single thing takes up most of it, a second bar zooms in on the rest.
 import { $, el, money, percent, listed } from "./format.js";
 
-function bars(host, rows, total) {
-  const most = Math.max(...rows.map(r => r.parts.reduce((n, p) => n + p[1], 0)));
-  host.replaceChildren(...rows.map(({ label, name, parts, soft }) => {
-    const item = el("li", soft ? "own soft" : "own"), track = el("span", "own-track"), value = parts.reduce((n, p) => n + p[1], 0);
-    for (const [cls, part] of parts) if (part > 0) { const bar = el("i", cls); bar.style.width = `${part / most * 100}%`; track.append(bar); }
-    if (name) item.title = name;
-    item.append(el("b", "", label), track, el("span", "own-pct", percent(value / total)), el("span", "own-sum", money(value)));
-    return item;
-  }));
+const ZOOM = 0.6; // zoom in once the biggest is more than this much of the whole
+const sum = list => list.reduce((n, r) => n + r.value, 0);
+
+/** One bar, with a block for each row. Blocks and lines in the list light up together. */
+function bar(rows, light) {
+  const node = el("div", "strip"), total = sum(rows);
+  node.setAttribute("aria-hidden", "true"); // the list below says it all
+  for (const r of rows) {
+    const block = el("span", `block ${r.look ?? ""}`), share = r.value / total;
+    block.style.flexGrow = share;
+    if (r.via) block.style.setProperty("--via", `${r.via / r.value * 100}%`);
+    if (r.shade !== undefined) block.style.setProperty("--shade", `${r.shade}%`);
+    // Only write on a block that has the room (see fit).
+    block.append(el("b", "", r.short ?? r.name));
+    block.title = `${r.name}: ${percent(r.part)}, ${money(r.value)}`;
+    block.onpointerenter = () => light(r, true);
+    block.onpointerleave = () => light(r, false);
+    (r.marks ??= []).push(block);
+    node.append(block);
+  }
+  return node;
+}
+const fit = () => {
+  const blocks = [...$("inside-bars").querySelectorAll(".block")];
+  for (const b of blocks) b.classList.remove("tight");
+  const tight = blocks.map(b => b.firstChild.offsetWidth + 10 > b.clientWidth); // measure them all, then change them
+  blocks.forEach((b, i) => b.classList.toggle("tight", tight[i]));
+};
+new ResizeObserver(fit).observe($("inside-bars"));
+
+function flare(from) {
+  const NS = "http://www.w3.org/2000/svg", node = document.createElementNS(NS, "svg"), shape = document.createElementNS(NS, "path");
+  node.setAttribute("viewBox", "0 0 100 10");
+  node.setAttribute("preserveAspectRatio", "none");
+  node.setAttribute("aria-hidden", "true");
+  shape.setAttribute("d", `M${from} 0H100V10H0Z`);
+  node.append(shape);
+  return node;
 }
 
-export function drawInside(folio) {
-  const { total, funds, rest, companies, sectors } = folio.inside(), section = $("inside-section");
-  section.hidden = !funds.length;
+export function drawInside(folio, view) {
+  const { total, funds, rest, companies, sectors, regions } = folio.inside(), names = listed(funds.map(f => f.label));
+  $("inside-section").hidden = !funds.length;
   if (!funds.length) return;
-  const names = listed(funds.map(f => f.label)), top = companies[0], count = 10, shown = companies.slice(0, count), other = companies.slice(count);
-  const extra = top.via > 0.004 ? ` That includes ${money(top.via)} inside ${names}.` : "";
-  $("inside-story").textContent = `${percent((top.direct + top.via) / total)} of your money is in ${top.name}.${extra}`;
-  const sum = (list, key) => list.reduce((n, c) => n + c[key], 0);
-  bars($("inside-companies"), [...shown.map(c => ({ label: c.label, name: c.name, parts: [["direct", c.direct], ["via", c.via]] })),
-    ...(other.length ? [{ label: `${other.length} more`, parts: [["direct", sum(other, "direct")], ["via", sum(other, "via")]], soft: true }] : []),
-    ...rest.map(r => ({ label: `Rest of ${r.label}`, parts: [["via", r.value]], soft: true }))], total);
-  bars($("inside-sectors"), sectors.map(s => ({ label: s.name, parts: [["sector", s.value]] })), total);
+  if (view === "regions" && !regions.length) view = "companies";
+  for (const b of $("inside-views").children) {
+    b.setAttribute("aria-pressed", b.dataset.id === view);
+    b.hidden = b.dataset.id === "regions" && !regions.length;
+  }
+  const own = view === "companies";
+  const rows = own
+    ? [...companies.map(c => ({ short: c.label, name: c.name, value: c.direct + c.via, via: c.via, direct: c.direct, look: "firm" })),
+      ...rest.map(r => ({ short: `Rest of ${r.label}`, name: `Everything else in ${r.label}`, value: r.value, via: r.value, direct: 0, look: "firm" }))]
+    : (view === "sectors" ? sectors : regions).map((s, i, all) => ({ ...s, shade: 100 - 50 * i / Math.max(4, all.length - 1), look: "kind" }));
+  for (const r of rows) r.part = r.value / total;
+  const [top, ...others] = rows, zoomed = top.part > ZOOM && others.length > 0;
+
+  const place = view === "regions" && ["US", "UK", "Netherlands"].includes(top.name) ? `the ${top.name}` : top.name;
+  $("inside-story").textContent = `${percent(top.part)} of your money is in ${own ? top.name : view === "sectors" ? top.name.toLowerCase() : place}.${own && top.via > 0.004 && top.direct ? ` That includes ${money(top.via)} inside ${names}.` : ""}`;
+
+  const light = (r, on) => r.marks.forEach(n => n.classList.toggle("lit", on));
+  const parts = [bar(zoomed ? [top, { name: "Everything else", short: "The rest", value: sum(others), part: 1 - top.part, look: "others" }] : rows, light)];
+  if (zoomed) {
+    const zoom = el("div", "zoom");
+    zoom.append(flare(top.part * 100), el("p", "", `The other ${percent(1 - top.part)}, up close`));
+    parts.push(zoom, bar(others, light));
+  }
+  $("inside-bars").replaceChildren(...parts);
+  fit();
+
+  $("inside-list").replaceChildren(...rows.map(r => {
+    const item = el("li", "stake"), dot = el("i", `dot ${r.look}`), title = el("span", "stake-name", own && r.direct + r.via > 0 && !r.name.startsWith("Everything") ? r.short : r.name);
+    if (r.via) dot.style.setProperty("--via", `${r.via / r.value * 100}%`);
+    if (r.shade !== undefined) dot.style.setProperty("--shade", `${r.shade}%`);
+    const note = !own ? "" : r.name.startsWith("Everything") ? "Yahoo doesn't list these, and some may be stocks you own" : r.direct && r.via > 0.004 ? `${money(r.direct)} yours, ${money(r.via)} in ${names}` : r.via > r.direct ? `Only in ${names}` : "";
+    const text = el("div");
+    text.append(title);
+    if (own && title.textContent === r.short) title.append(el("small", "", r.name));
+    if (note) text.append(el("span", "stake-note", note));
+    const figures = el("div", "stake-sum");
+    figures.append(el("b", "", percent(r.part)), el("span", "", money(r.value)));
+    item.append(dot, text, figures);
+    item.onpointerenter = () => light(r, true);
+    item.onpointerleave = () => light(r, false);
+    (r.marks ??= []).push(item);
+    return item;
+  }));
+  $("inside-list").classList.toggle("simple", !own);
+  $("inside-key").parentNode.hidden = !own;
   $("inside-key").textContent = `Inside ${names}`;
-  $("inside-note").textContent = `Yahoo only lists the biggest companies in ${names}, so the rest are counted together. Some may be stocks you also own.`;
 }

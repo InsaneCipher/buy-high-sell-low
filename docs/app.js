@@ -1,11 +1,18 @@
 import { unlock, refresh, remembered, forget, logOut, localData } from "./vault.js";
-import { Portfolio } from "./portfolio.js";
+import { Portfolio, region } from "./portfolio.js";
 import { $, el, money, percent, direction, moved, shares, when, DATE, MINUTE } from "./format.js";
 import { drawMap, extremes } from "./map.js";
-import { drawWheel } from "./wheel.js";
+import { drawWheel, spin } from "./wheel.js";
 import { moodFor, lineFor, mumbleFor, drawKernel, blush } from "./kernel.js";
 import { Journey } from "./journey.js";
 import { Race } from "./race.js";
+import { Game, readBest } from "./game.js";
+import { Finish, readFinish } from "./guess.js";
+import { BESTS } from "./arcade.js";
+import { Higher } from "./higher.js";
+import { Whose } from "./whose.js";
+import { Snap } from "./snap.js";
+import { Crash } from "./crash.js";
 import { drawCalendar, drawBadges, noteVisit } from "./badges.js";
 import { drawWeek, drawComing } from "./week.js";
 import { drawDividends } from "./dividends.js";
@@ -17,7 +24,8 @@ import { Ride, smooth, thin, drawGate, sparkline } from "./ride.js";
 const RANGES = { "1D": "today", "1W": "this week", "1M": "in a month", "3M": "in three months", "1Y": "in a year" };
 const MODES = { value: "Worth", profit: "Profit" };
 const SPANS = { day: "Latest day", week: "Week", bought: "Since you bought" };
-const state = { range: "1D", mode: "value", symbol: null, span: "day", days: "", pie: null, slice: null, pieRange: "1W", smooth: false, step: 1, measure: "price", day: "", who: "", trip: "1D", speed: 1, versus: false, heat: "1W", pace: 1 };
+const state = { range: "1D", mode: "value", symbol: null, span: "day", days: "", pie: null, slice: null, pieRange: "1W", smooth: false, step: 1, measure: "price", day: "", who: "", trip: "1D", speed: 1, versus: false, heat: "1W", pace: 1, look: "companies" };
+const LOOKS = { companies: "Companies", sectors: "Industries", regions: "Regions" };
 const TRIPS = { "1D": "Latest day", "1W": "Week" };
 const SPEEDS = { 1: "1×", 2: "2×", 4: "4×" };
 const MEASURES = { price: "Share price", owned: "My shares" };
@@ -29,7 +37,7 @@ const REACH = { "1D": 12, "1W": 40 };
 // Your choices last until you close the tab or lock the site.
 const CHOICES = "bhsl-view";
 const allowed = { range: v => v in RANGES, pieRange: v => v in RANGES, mode: v => v in MODES, span: v => v in SPANS,
-  measure: v => v in MEASURES, smooth: v => typeof v === "boolean", versus: v => typeof v === "boolean", heat: v => v in TRIPS, pace: v => Number.isInteger(v) && v in SPEEDS, step: v => Number.isInteger(v) && v in STEPS, pie: v => typeof v === "string", days: v => typeof v === "string", day: v => typeof v === "string",
+  measure: v => v in MEASURES, smooth: v => typeof v === "boolean", versus: v => typeof v === "boolean", heat: v => v in TRIPS, look: v => v in LOOKS, pace: v => Number.isInteger(v) && v in SPEEDS, step: v => Number.isInteger(v) && v in STEPS, pie: v => typeof v === "string", days: v => typeof v === "string", day: v => typeof v === "string",
   who: v => typeof v === "string", trip: v => v in TRIPS, speed: v => Number.isInteger(v) && v in SPEEDS };
 try {
   const saved = JSON.parse(sessionStorage.getItem(CHOICES)) ?? {};
@@ -41,7 +49,8 @@ function remember() {
   } catch { /* storage is off */ }
 }
 
-let folio, journey, race, latestData, ride, pies = new Map(), pieRide;
+const ARCADE = { "higher-or-lower": Higher, "whose-chart": Whose, "stock-snap": Snap, "market-crash": Crash }, arcade = {};
+let folio, journey, race, game, finish, latestData, ride, pies = new Map(), pieRide;
 
 function buttons(host, options, key, draw = drawChart) {
   host.replaceChildren(...Object.keys(options).map(id => {
@@ -277,16 +286,16 @@ function holdingRows(book, choose) {
     const spark = el("td", "spark-col"); spark.append(sparkline(h.latestDay, h.previousClose));
     const price = el("td", direction(h.dayChange), money(h.price, h.currency));
     price.append(el("small", direction(h.dayChange), `${{ up: "▲ ", down: "▼ " }[direction(h.dayChange)] ?? ""}${percent(h.dayChange / h.previousClose)}`));
-    const worth = el("td", direction(h.profit), money(h.value));
+    const worth = el("td", `worth-col ${direction(h.profit)}`, money(h.value));
     const held = el("small", "", shares(h.quantity));
     held.append(el("span", "share", `, ${percent(h.value / total)}`));
     worth.append(held);
     const profit = el("td", direction(h.profit), moved(h.profit));
     profit.append(el("small", direction(h.profit), percent(h.profit / h.cost)));
-    row.append(first, spark, price, worth, profit);
+    row.append(first, el("td", "region-col", region(h.country)), spark, price, worth, profit);
     // Prices are compared in pounds, so dollars and euros sort fairly.
     row.sorts = {
-      name: h.label, day: h.dayChange / h.previousClose, price: h.price * book.rate(h, book.now),
+      name: h.label, region: region(h.country), day: h.dayChange / h.previousClose, price: h.price * book.rate(h, book.now),
       worth: h.value, profit: h.profit, profitPct: h.profit / h.cost,
     };
     row.onclick = () => choose(h.symbol);
@@ -294,9 +303,14 @@ function holdingRows(book, choose) {
   });
 }
 
-const glideTo = node => node.scrollIntoView({
-  behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest",
-});
+/** Scrolls something into view, from its top if it's too tall to fit under the header. */
+const glideTo = node => {
+  const { top, height } = node.getBoundingClientRect(), room = $("bar").getBoundingClientRect().bottom;
+  node.scrollIntoView({
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    block: top < room || height > innerHeight - room ? "start" : "nearest",
+  });
+};
 
 function drawHoldings() {
   $("holdings").replaceChildren(...holdingRows(folio, toggleStock));
@@ -412,7 +426,10 @@ const PHASES = { open: "Open", closed: "Closed", pre: "Pre-market", after: "Afte
 /** A clock for each market you have stocks in, set to when it next opens, or closes if it's open. UK time. */
 function drawClocks() {
   const now = Date.now(), time = { hour: "2-digit", minute: "2-digit" }, day = t => when(t, DATE);
-  $("clocks").replaceChildren(...marketsFor(folio.holdings()).map(market => {
+  const markets = marketsFor(folio.holdings()), phases = markets.map(m => phaseAt(m, now).phase);
+  $("market-dots").firstChild.replaceChildren(...phases.map(phase => el("i", phase)));
+  $("market-dots").setAttribute("aria-label", `Market times. ${markets.map((m, i) => `${m}: ${PHASES[phases[i]]}`).join(", ")}`);
+  $("clocks").replaceChildren(...markets.map(market => {
     const { open: [open], next } = marketsAt(now, [market]), at = open ? open.close : next.open;
     const [hour, minute] = when(at, time).split(":").map(Number), { phase, until } = phaseAt(market, now), item = el("li", `clock ${phase}`), text = el("span", "clock-text"), line = el("span");
     const face = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -680,7 +697,7 @@ function showPage() {
   const wanted = location.hash.slice(2);
   const page = pages.some(p => p.dataset.page === wanted) && (wanted !== "pie" || pies.size) ? wanted : "ride";
   for (const p of pages) p.hidden = p.dataset.page !== page;
-  for (const a of document.querySelectorAll(".tabs a")) {
+  for (const a of document.querySelectorAll(".tabs a, .game-link")) {
     if (a.hash === `#/${page}`) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
@@ -689,6 +706,20 @@ function showPage() {
     if (page !== "journey") journey.pause();
     else if (!journey.points.length || !journey.head) setUpJourney();
   }
+  if (["beat-the-ride", "call-the-finish", ...Object.keys(ARCADE)].includes(page)) $("game-link").setAttribute("aria-current", "true");
+  if (page === "games") {
+    $("games-best").textContent = readBest() ? `Your best: ${money(readBest())}` : "";
+    $("games-best-finish").textContent = readFinish() ? `Your best: ${readFinish().toLocaleString("en-GB")}` : "";
+    const wins = { higher: n => `Best streak: ${n}`, whose: n => `Your best: ${n.toLocaleString("en-GB")}`, snap: n => `Your best: ${n} turns`, crash: n => `Your best: ${n.toLocaleString("en-GB")}` };
+    for (const [key, write] of Object.entries(wins)) $(`games-best-${key}`).textContent = BESTS[key].get() ? write(BESTS[key].get()) : "";
+  }
+  for (const [id, Kind] of Object.entries(ARCADE)) {
+    if (id !== page) arcade[id]?.hide?.();
+    else if (folio) (arcade[id] ??= new Kind(() => folio)).show();
+  }
+  if (page === "call-the-finish" && folio) (finish ??= new Finish(() => folio.stocks)).draw();
+  if (page === "beat-the-ride") (game ??= new Game()).draw();
+  else if (game?.playing) game.reset(); // leaving mid-game ends it
   if (race) {
     if (page !== "race") race.pause();
     else if (!race.times.length || !race.head) setUpRace();
@@ -714,10 +745,12 @@ function render(data) {
   // New prices wait for the next ride, rather than interrupting this one.
   if (journey?.points.length && !journey.playing && (!journey.head || journey.finished)) setUpJourney();
   if (race?.times.length && !race.playing && (!race.head || race.finished)) setUpRace();
+  // Regions come with the daily update, so leave the column out until then.
+  document.body.classList.toggle("no-regions", !folio.stocks.some(i => i.country));
   drawClocks();
   drawKernelSays();
   drawStockMap();
-  drawInside(folio);
+  drawInside(folio, state.look);
   drawPie();
   drawLevels();
   drawRecords();
@@ -742,12 +775,24 @@ function open(data) {
 }
 
 for (const table of document.querySelectorAll("table")) sortable(table);
+$("wheel-spin").onclick = spin;
+new ResizeObserver(() => {
+  const bar = $("bar").offsetHeight, root = document.documentElement.style;
+  if (!bar) return; // still locked
+  root.setProperty("--bar", `${bar}px`);
+  root.setProperty("--head", `${document.querySelector(".tabs").offsetTop - $("bar").offsetTop - 6}px`);
+}).observe($("bar"));
+const showClocks = open => $("market-dots").setAttribute("aria-expanded", open);
+$("market-dots").onclick = () => showClocks($("market-dots").getAttribute("aria-expanded") !== "true");
+document.addEventListener("click", e => { if (!e.target.closest("#market-dots, #clocks")) showClocks(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") showClocks(false); });
 $("movers-less").onclick = () => { everyMover = false; drawMovers(); $("movers").lastChild.firstChild.focus(); };
 $("versus").onclick = () => { state.versus = !state.versus; remember(); drawChart(); };
 $("versus").title = "Compares you with putting the same money into VUAG on the same days";
 const tick = () => { if (folio && !document.hidden) { drawClocks(); drawKernelSays(); } };
 setInterval(tick, 15000);
 document.addEventListener("visibilitychange", tick);
+document.addEventListener("visibilitychange", () => document.hidden && Object.values(arcade).forEach(g => g.hide?.()));
 $("kernel").onclick = () => {
   // Poke him and he's up for a minute, then he nods off again.
   if (!marketsAt(Date.now()).open.length) awakeUntil = Date.now() + 60000;
@@ -777,6 +822,7 @@ speeds($("race-speeds"), "pace", () => race);
 buttons($("modes"), MODES, "mode");
 buttons($("ranges"), RANGES, "range");
 buttons($("spans"), SPANS, "span", drawStockMap);
+buttons($("inside-views"), LOOKS, "look", () => drawInside(folio, state.look));
 buttons($("today-by"), MEASURES, "measure", drawLevels);
 buttons($("pie-ranges"), RANGES, "pieRange", drawPie);
 $("pie-pick").onchange = event => { state.pie = event.target.value; state.slice = null; remember(); drawPie(); };

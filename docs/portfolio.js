@@ -17,8 +17,11 @@ function at(times, values, t) {
 // The same company under two tickers, and Yahoo's sector names in plainer words.
 const SAME_COMPANY = { GOOGL: "GOOG" };
 const SECTORS = { technology: "Technology", financialservices: "Finance", healthcare: "Healthcare", consumercyclical: "Shopping and leisure",
-  consumerdefensive: "Everyday essentials", communicationservices: "Media and internet", industrials: "Industry", energy: "Energy",
+  consumerdefensive: "Everyday essentials", communicationservices: "Media and internet", industrials: "Industrial", energy: "Energy",
   utilities: "Utilities", realestate: "Property", basicmaterials: "Raw materials" };
+
+/** A country's name, kept short enough for a table. */
+export const region = country => ({ "United States": "US", "United Kingdom": "UK" }[country] ?? country ?? "Not known");
 
 export class Portfolio {
   constructor(data) {
@@ -131,7 +134,7 @@ export class Portfolio {
 
   /** Every company you own, directly or inside a fund, and every sector. Values are in pounds. */
   inside() {
-    const companies = new Map(), sectors = new Map(), rest = [];
+    const companies = new Map(), sectors = new Map(), regions = new Map(), rest = [];
     const company = (code, name, label) => {
       const key = SAME_COMPANY[code] ?? code;
       if (!companies.has(key)) companies.set(key, { key, label: label ?? key, name, direct: 0, via: 0 });
@@ -142,6 +145,7 @@ export class Portfolio {
       sectors.set(key, (sectors.get(key) ?? 0) + value);
     };
     const holdings = this.holdings(), funds = holdings.filter(h => h.fund?.length);
+    for (const h of holdings) regions.set(region(h.country), (regions.get(region(h.country)) ?? 0) + h.value);
     for (const h of holdings) if (!funds.includes(h)) {
       company(h.symbol, h.name, h.label).direct += h.value;
       sector(h.sector, h.value);
@@ -155,8 +159,9 @@ export class Portfolio {
       if (known < 0.995) sector("", (1 - known) * f.value);
     }
     const total = holdings.reduce((n, h) => n + h.value, 0);
+    const ranked = map => [...map].map(([name, value]) => ({ name, value })).filter(s => s.value > 0.004).sort((a, b) => b.value - a.value);
     return { total, funds, rest, companies: [...companies.values()].sort((a, b) => b.direct + b.via - a.direct - a.via),
-      sectors: [...sectors].map(([name, value]) => ({ name, value })).filter(s => s.value > 0.004).sort((a, b) => b.value - a.value) };
+      sectors: ranked(sectors), regions: holdings.some(h => h.country) ? ranked(regions) : [] };
   }
 
   /**

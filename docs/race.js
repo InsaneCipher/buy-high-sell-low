@@ -86,7 +86,7 @@ export class Race {
   tick(now) {
     if (!this.playing) return;
     const from = this.times[Math.floor(this.head)];
-    this.head = Math.min(this.times.length - 1, this.head + Math.min(0.05, (now - this.before) / 1000) * this.speed * this.times.length / LENGTH[this.range]);
+    this.head = Math.min(this.times.length - 1, this.head + Math.max(0, Math.min(0.05, (now - this.before) / 1000)) * this.speed * this.times.length / LENGTH[this.range]);
     this.before = now;
     this.draw(false);
     if (this.finished) { this.finish(); return this.pause(); }

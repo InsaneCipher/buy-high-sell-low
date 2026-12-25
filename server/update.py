@@ -83,7 +83,8 @@ CREATE TABLE IF NOT EXISTS details (
     results_to   TEXT,                  -- which are the same day once it's settled
     results_estimated INTEGER,          -- 1 if Yahoo is guessing the date, empty if it doesn't say
     ex_day       TEXT,                  -- own the shares before this day to get the dividend
-    pay_day      TEXT
+    pay_day      TEXT,
+    country      TEXT                   -- where a company is based, or a fund invests
 );
 
 -- Every dividend a company has announced per share, whether or not you were paid it.
@@ -119,6 +120,8 @@ IGNORED = ("deposit", "withdrawal", "dividend", "interest", "lending", "currency
 FX = {"USD": ("GBPUSD=X", "Pound to dollar"), "EUR": ("GBPEUR=X", "Pound to euro")}
 EURO_SUFFIX = {"NL": ".AS", "DE": ".DE", "FR": ".PA", "ES": ".MC", "IT": ".MI", "BE": ".BR",
                "FI": ".HE", "PT": ".LS", "AT": ".VI", "IE": ".IR"}
+# Yahoo gives a country for companies but not for funds. These two follow the S&P 500.
+FUND_COUNTRY = {"VUAG.L": "United States", "VUSA.L": "United States"}
 # If Yahoo doesn't know what's in a fund, ask about one that holds the same shares.
 # VUSA is VUAG with its dividends paid out, and VOO follows the same index.
 SAME_SHARES = {"VUAG.L": ("VUSA.L", "VOO"), "VUSA.L": ("VUAG.L", "VOO")}
@@ -229,6 +232,8 @@ def open_database():
             print("Moved the made-up data to data/portfolio-sample.db.")
     db = sqlite3.connect(DB)
     db.executescript(SCHEMA)
+    if "country" not in [row[1] for row in db.execute("PRAGMA table_info(details)")]:
+        db.execute("ALTER TABLE details ADD COLUMN country TEXT")  # databases from before it was added
     db.execute("INSERT OR IGNORE INTO meta VALUES ('sample', '0')")
     return db
 
@@ -439,8 +444,8 @@ def update_details(yf, db, symbol):
 
     dates = (None,) * 5 if is_fund else company_details(ticker)
     db.execute("INSERT OR IGNORE INTO details (symbol) VALUES (?)", (symbol,))
-    db.execute("UPDATE details SET is_fund=?, sector=COALESCE(?, sector) WHERE symbol=?",
-               (int(is_fund), info.get("sector"), symbol))
+    db.execute("UPDATE details SET is_fund=?, sector=COALESCE(?, sector), country=COALESCE(?, country) WHERE symbol=?",
+               (int(is_fund), info.get("sector"), FUND_COUNTRY.get(symbol) if is_fund else info.get("country"), symbol))
     # Keep the last known dates when Yahoo leaves them out.
     if dates[0]:
         db.execute("UPDATE details SET results_from=?, results_to=?, results_estimated=? WHERE symbol=?",
@@ -461,14 +466,16 @@ def fetch_details():
     """Once a day for each stock, or an hour after a failure. True if anything is new."""
     import yfinance as yf
 
+    # Change this name whenever update_details collects something new, so it's fetched straight away.
+    due_key = "details2"
     now = datetime.now(timezone.utc)
     tomorrow = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     done = failures = 0
     with closing(sqlite3.connect(DB)) as db:
         later = {key: int(value) for key, value in db.execute(
-            "SELECT key, value FROM meta WHERE key LIKE 'details:%'")}
+            "SELECT key, value FROM meta WHERE key LIKE ?", (due_key + ":%",))}
         due = [symbol for symbol, in db.execute("SELECT symbol FROM instruments WHERE kind='holding' ORDER BY symbol")
-               if later.get(f"details:{symbol}", 0) <= now.timestamp()]
+               if later.get(f"{due_key}:{symbol}", 0) <= now.timestamp()]
         if due:
             print("Fetching results dates, dividends and funds:")
         for symbol in due:
@@ -484,7 +491,7 @@ def fetch_details():
                     print(f"  {symbol}: failed, trying again in an hour. {error}")
                 time.sleep(0.3)
             with db:
-                db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (f"details:{symbol}", str(int(again.timestamp()))))
+                db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (f"{due_key}:{symbol}", str(int(again.timestamp()))))
     return done > 0
 
 
@@ -520,7 +527,7 @@ def tag_pies(trades, labels):
 def load(db):
     meta = dict(db.execute("SELECT key, value FROM meta"))
     details = {row[0]: row[1:] for row in db.execute(
-        "SELECT symbol, is_fund, sector, results_from, results_to, results_estimated, ex_day, pay_day FROM details")}
+        "SELECT symbol, is_fund, sector, results_from, results_to, results_estimated, ex_day, pay_day, country FROM details")}
     instruments = []
     for symbol, label, name, currency, kind in db.execute(
             "SELECT symbol, label, name, currency, kind FROM instruments"):
@@ -535,9 +542,10 @@ def load(db):
             "minute": {"t": [r[0] for r in minute], "c": [round(r[1], 4) for r in minute]},
         })
         if symbol in details:
-            is_fund, sector, start, end, estimated, ex_day, pay_day = details[symbol]
+            is_fund, sector, start, end, estimated, ex_day, pay_day, country = details[symbol]
             instruments[-1].update({
                 "sector": sector,
+                "country": country,
                 "results": {"from": start, "to": end, "estimated": None if estimated is None else bool(estimated)} if start else None,
                 "nextDividend": {"exDay": ex_day, "payDay": pay_day} if ex_day else None,
                 "dividends": [{"exDay": day, "amount": round(amount, 6)} for day, amount in db.execute(
