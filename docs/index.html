@@ -274,13 +274,9 @@
 
     <div class="wrap below" data-page="pie" hidden>
       <section>
-        <div class="page-head">
-          <div>
-            <h2 id="pie-name"></h2>
-            <p class="note">Each slice is a stock's share of the pie. The brightest green is your biggest rise since you bought, and the deepest red your biggest fall.</p>
-          </div>
-          <label id="pie-choose" class="choose" hidden>Show <select id="pie-pick"></select></label>
-        </div>
+        <h2 id="pie-title"></h2>
+        <div id="pie-cards" class="pie-cards" role="group" aria-label="Choose a pie"></div>
+        <p class="note">Bigger slices are worth more. The brightest green is the biggest rise since you bought, and the deepest red the biggest fall.</p>
         <div class="fair">
           <div class="wheel-box">
             <svg id="wheel" class="wheel" role="group" aria-label="Your pie"></svg>
@@ -292,7 +288,7 @@
       <section>
         <div class="page-head">
           <div>
-            <h2>The pie's ride</h2>
+            <h2 id="pie-ride-title"></h2>
             <p class="note">Its profit over time, leaving out money you add.</p>
           </div>
           <div class="controls">
@@ -309,7 +305,7 @@
         </div>
       </section>
       <section>
-        <h2>What's inside</h2>
+        <h2 id="pie-inside-title"></h2>
         <p class="note">Only shares bought by the pie are counted here. Pick one to find it on the wheel.</p>
         <table class="holdings">
           <thead><tr>

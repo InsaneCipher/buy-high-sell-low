@@ -680,6 +680,16 @@ small.down { color: var(--down); }
 .legend { display: flex; align-items: center; gap: .75rem; margin-top: 1rem; color: var(--soft); }
 .legend i { width: 10rem; height: .625rem; border-radius: 999px; background: linear-gradient(in oklab to right, var(--fell), var(--fell-low) 48%, var(--rose-low) 52%, var(--rose)); }
 /* The pie: a Ferris wheel, one cabin per stock */
+.pie-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 1rem; margin: 1rem 0 1.25rem; }
+.pie-cards[hidden] { display: none; }
+.pie-card { display: flex; align-items: center; gap: 1rem; padding: .875rem 1rem; text-align: left; background: var(--panel); border: 2px solid var(--line); border-radius: 14px; }
+.pie-card:hover { border-color: var(--timber); }
+.pie-card[aria-pressed=true] { background: var(--panel-up); border-color: var(--bulb); }
+.ring { flex: none; width: 4.25rem; height: 4.25rem; pointer-events: none; }
+.ring .wedge { stroke-width: 6; }
+.pie-card-text { display: grid; min-width: 0; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
+.pie-card b { font-weight: 800; }
+.pie-card-worth { font-size: 1.25rem; font-weight: 800; }
 .fair { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 2rem 3rem; align-items: center; margin-top: 1rem; }
 .wheel { display: block; width: 100%; max-width: 620px; margin-inline: auto; }
 .wheel text { text-anchor: middle; }
@@ -751,6 +761,7 @@ footer { padding-bottom: 2.5rem; }
   /* Times with a day in front need more room, in every row so the prices line up. */
   :is(#levels-week, #levels-day.mixed) td:not(:first-child) .at { min-width: 4.75rem; }
   .pick b, .levels tbody th { display: inline; }
+  .holdings .pick small { display: inline-block; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
   .levels tbody th { display: table-cell; }
 }
 
@@ -800,6 +811,10 @@ footer { padding-bottom: 2.5rem; }
   .fair { grid-template-columns: 1fr; }
   .facts { grid-template-columns: 1fr 1fr; }
   .pie-sky { padding-inline: .5rem; }
+  .pie-cards { grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .625rem; }
+  .pie-card { flex-direction: column; align-items: flex-start; gap: .5rem; padding: .75rem; }
+  .ring { width: 3rem; height: 3rem; }
+  .pie-card-text { font-size: .9375rem; }
   .sky { padding-top: 1.5rem; }
   .spark-col { display: none; }
   th, td { padding: .375rem; }
@@ -824,7 +839,7 @@ footer { padding-bottom: 2.5rem; }
   .segments.days button { padding: 0 .4375rem; font-size: .875rem; white-space: nowrap; }
   .holdings td { white-space: nowrap; font-size: .875rem; }
   .holdings small { font-size: .75rem; }
-  .pick small { white-space: normal; }
+  .pick small, .holdings td:first-child small { white-space: normal; }
   .share { display: none; }
   .tabs a { padding-inline: .8125rem; }
   .levels { table-layout: fixed; }

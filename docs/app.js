@@ -2,7 +2,7 @@ import { unlock, refresh, remembered, forget, logOut, localData } from "./vault.
 import { Portfolio, region } from "./portfolio.js";
 import { $, el, money, percent, direction, moved, shares, when, DATE, MINUTE } from "./format.js";
 import { drawMap, extremes } from "./map.js";
-import { drawWheel, spin } from "./wheel.js";
+import { drawWheel, ring, spin } from "./wheel.js";
 import { moodFor, lineFor, mumbleFor, drawKernel, blush } from "./kernel.js";
 import { Journey } from "./journey.js";
 import { Race } from "./race.js";
@@ -282,6 +282,7 @@ function holdingRows(book, choose) {
     const pick = el("button", "pick");
     pick.type = "button";
     pick.append(el("b", "", h.label), el("small", "", h.name));
+    pick.title = h.name;
     const first = el("td"); first.append(pick);
     const spark = el("td", "spark-col"); spark.append(sparkline(h.latestDay, h.previousClose));
     const price = el("td", direction(h.dayChange), money(h.price, h.currency));
@@ -292,7 +293,7 @@ function holdingRows(book, choose) {
     worth.append(held);
     const profit = el("td", direction(h.profit), moved(h.profit));
     profit.append(el("small", direction(h.profit), percent(h.profit / h.cost)));
-    row.append(first, el("td", "region-col", region(h.country)), spark, price, worth, profit);
+    row.append(first, el("td", "region-col", region(h.country).replace(" markets", "")), spark, price, worth, profit);
     // Prices are compared in pounds, so dollars and euros sort fairly.
     row.sorts = {
       name: h.label, region: region(h.country), day: h.dayChange / h.previousClose, price: h.price * book.rate(h, book.now),
@@ -555,6 +556,24 @@ function setUpRace() {
   race.load(folio, state.heat);
 }
 
+/** One card for each pie. The one you pick fills the rest of the page. */
+function drawPieCards() {
+  const host = $("pie-cards"), focused = host.contains(document.activeElement);
+  host.hidden = pies.size < 2;
+  if (host.hidden) return;
+  host.replaceChildren(...[...pies].map(([name, book]) => {
+    const list = book.holdings(), value = list.reduce((n, h) => n + h.value, 0), cost = list.reduce((n, h) => n + h.cost, 0), profit = value - cost;
+    const card = el("button", "pie-card"), text = el("span", "pie-card-text");
+    card.type = "button";
+    card.setAttribute("aria-pressed", name === state.pie);
+    text.append(el("b", "", name), el("span", "pie-card-worth", money(value)), el("span", direction(profit), `${moved(profit)} (${percent(profit / cost)})`));
+    card.append(ring(list.map(h => ({ ...h, change: h.profit / h.cost }))), text);
+    card.onclick = () => { state.pie = name; state.slice = null; remember(); drawPie(); };
+    return card;
+  }));
+  if (focused) host.querySelector("[aria-pressed=true]").focus({ preventScroll: true });
+}
+
 function drawPie() {
   $("pie-tab").hidden = !pies.size;
   if (!pies.size) return;
@@ -564,9 +583,13 @@ function drawPie() {
   const sum = key => list.reduce((n, h) => n + h[key], 0);
   const value = sum("value"), cost = sum("cost"), profit = value - cost;
 
-  $("pie-name").textContent = state.pie;
-  $("pie-choose").hidden = pies.size < 2;
-  $("pie-pick").replaceChildren(...[...pies.keys()].map(name => new Option(name, name, false, name === state.pie)));
+  const several = pies.size > 1;
+  $("pie-tab").textContent = several ? "Pies" : "Pie";
+  $("pie-title").textContent = several ? "Your pies" : state.pie;
+  $("pie-ride-title").textContent = several ? `The ride: ${state.pie}` : "The pie's ride";
+  $("pie-inside-title").textContent = several ? `Inside ${state.pie}` : "What's inside";
+  $("wheel").setAttribute("aria-label", state.pie);
+  drawPieCards();
 
   drawWheel($("wheel"), list.map(h => ({ ...h, change: h.profit / h.cost })), state.slice, h => {
     const gain = h ? h.profit : profit, part = h ? h.profit / h.cost : profit / cost;
@@ -581,7 +604,7 @@ function drawPie() {
   const stock = h => [el("b", "", h.label), el("span", direction(h.profit), ` ${{ up: "▲", down: "▼" }[direction(h.profit)] ?? ""} ${percent(h.profit / h.cost)}`)];
   const line = changeLine(today, "GBP", "1D");
   const facts = [["You put in", [money(cost)]], ["Profit", [el("span", direction(profit), `${moved(profit)} (${percent(profit / cost)})`)]],
-    ["Latest day", [line[0]]], ["Stocks", [String(list.length)]], ["Doing best", stock(ranked[0])], ["Doing worst", stock(ranked.at(-1))]];
+    ["Latest day", [line[0]]], [list.every(h => h.fund) ? "Funds" : "Stocks", [String(list.length)]], ["Doing best", stock(ranked[0])], ["Doing worst", stock(ranked.at(-1))]];
   $("pie-facts").replaceChildren(...facts.map(([name, content]) => {
     const box = el("div"), dd = el("dd");
     dd.append(...content);
@@ -825,7 +848,6 @@ buttons($("spans"), SPANS, "span", drawStockMap);
 buttons($("inside-views"), LOOKS, "look", () => drawInside(folio, state.look));
 buttons($("today-by"), MEASURES, "measure", drawLevels);
 buttons($("pie-ranges"), RANGES, "pieRange", drawPie);
-$("pie-pick").onchange = event => { state.pie = event.target.value; state.slice = null; remember(); drawPie(); };
 for (const box of document.querySelectorAll(".steps")) {
   const summary = box.querySelector("summary");
   summary.title = "Show a price every 1, 5 or 15 minutes";

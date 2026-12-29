@@ -53,14 +53,14 @@ export function drawInside(folio, view) {
   }
   const own = view === "companies";
   const rows = own
-    ? [...companies.map(c => ({ short: c.label, name: c.name, value: c.direct + c.via, via: c.via, direct: c.direct, look: "firm" })),
+    ? [...companies.map(c => ({ short: c.label, name: c.name, value: c.direct + c.via, via: c.via, direct: c.direct, funds: c.funds, look: "firm" })),
       ...rest.map(r => ({ short: `Rest of ${r.label}`, name: `Everything else in ${r.label}`, value: r.value, via: r.value, direct: 0, look: "firm" }))]
     : (view === "sectors" ? sectors : regions).map((s, i, all) => ({ ...s, shade: 100 - 50 * i / Math.max(4, all.length - 1), look: "kind" }));
   for (const r of rows) r.part = r.value / total;
   const [top, ...others] = rows, zoomed = top.part > ZOOM && others.length > 0;
 
   const place = view === "regions" && ["US", "UK", "Netherlands"].includes(top.name) ? `the ${top.name}` : top.name;
-  $("inside-story").textContent = `${percent(top.part)} of your money is in ${own ? top.name : view === "sectors" ? top.name.toLowerCase() : place}.${own && top.via > 0.004 && top.direct ? ` That includes ${money(top.via)} inside ${names}.` : ""}`;
+  $("inside-story").textContent = `${percent(top.part)} of your money is in ${own ? top.name : view === "sectors" ? top.name.toLowerCase() : place}.${own && top.via > 0.004 && top.direct ? ` That includes ${money(top.via)} inside ${listed(top.funds)}.` : ""}`;
 
   const light = (r, on) => r.marks.forEach(n => n.classList.toggle("lit", on));
   const parts = [bar(zoomed ? [top, { name: "Everything else", short: "The rest", value: sum(others), part: 1 - top.part, look: "others" }] : rows, light)];
@@ -76,7 +76,7 @@ export function drawInside(folio, view) {
     const item = el("li", "stake"), dot = el("i", `dot ${r.look}`), title = el("span", "stake-name", own && r.direct + r.via > 0 && !r.name.startsWith("Everything") ? r.short : r.name);
     if (r.via) dot.style.setProperty("--via", `${r.via / r.value * 100}%`);
     if (r.shade !== undefined) dot.style.setProperty("--shade", `${r.shade}%`);
-    const note = !own ? "" : r.name.startsWith("Everything") ? "Yahoo doesn't list these, and some may be stocks you own" : r.direct && r.via > 0.004 ? `${money(r.direct)} yours, ${money(r.via)} in ${names}` : r.via > r.direct ? `Only in ${names}` : "";
+    const note = !own ? "" : r.name.startsWith("Everything") ? "Yahoo doesn't list these, and some may be stocks you own" : r.direct && r.via > 0.004 ? `${money(r.direct)} yours, ${money(r.via)} in ${listed(r.funds)}` : r.via > r.direct ? `Only in ${listed(r.funds)}` : "";
     const text = el("div");
     text.append(title);
     if (own && title.textContent === r.short) title.append(el("small", "", r.name));

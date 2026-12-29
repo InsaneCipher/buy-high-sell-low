@@ -15,10 +15,10 @@ function at(times, values, t) {
 }
 
 // The same company under two tickers, and Yahoo's sector names in plainer words.
-const SAME_COMPANY = { GOOGL: "GOOG" };
+const SAME_COMPANY = { GOOGL: "GOOG", "2330.TW": "TSM" };
 const SECTORS = { technology: "Technology", financialservices: "Finance", healthcare: "Healthcare", consumercyclical: "Shopping and leisure",
   consumerdefensive: "Everyday essentials", communicationservices: "Media and internet", industrials: "Industrial", energy: "Energy",
-  utilities: "Utilities", realestate: "Property", basicmaterials: "Raw materials" };
+  utilities: "Utilities", realestate: "Property", basicmaterials: "Raw materials", gold: "Gold", bonds: "Bonds" };
 
 /** A country's name, kept short enough for a table. */
 export const region = country => ({ "United States": "US", "United Kingdom": "UK" }[country] ?? country ?? "Not known");
@@ -137,7 +137,7 @@ export class Portfolio {
     const companies = new Map(), sectors = new Map(), regions = new Map(), rest = [];
     const company = (code, name, label) => {
       const key = SAME_COMPANY[code] ?? code;
-      if (!companies.has(key)) companies.set(key, { key, label: label ?? key, name, direct: 0, via: 0 });
+      if (!companies.has(key)) companies.set(key, { key, label: label ?? key.replace(/\.[A-Z]+$/, ""), name, direct: 0, via: 0, funds: [] });
       return companies.get(key);
     };
     const sector = (name, value) => {
@@ -152,7 +152,11 @@ export class Portfolio {
     }
     for (const f of funds) {
       const parts = kind => f.fund.filter(p => p.kind === kind), sum = list => list.reduce((n, p) => n + p.weight, 0);
-      for (const p of parts("company")) company(p.code, p.name).via += p.weight * f.value;
+      for (const p of parts("company")) {
+        const c = company(p.code, p.name);
+        c.via += p.weight * f.value;
+        if (!c.funds.includes(f.label)) c.funds.push(f.label);
+      }
       for (const p of parts("sector")) sector(p.code, p.weight * f.value);
       rest.push({ label: f.label, value: Math.max(0, 1 - sum(parts("company"))) * f.value });
       const known = sum(parts("sector"));
@@ -196,7 +200,7 @@ export class Portfolio {
       }
       const coming = pays.filter(p => p.payDay >= day && p.payDay <= horizon && p.quantity > 1e-9).sort((a, b) => (a.payDay < b.payDay ? -1 : 1));
       const yearly = coming.reduce((n, p) => n + p.gbp, 0);
-      return { symbol: h.symbol, label: h.label, name: h.name, currency: h.currency, fund: !!h.fund, times: year.length, last, coming, yearly, yield: h.value ? yearly / h.value : 0,
+      return { symbol: h.symbol, label: h.label, name: h.name, currency: h.currency, fund: !!h.fund, gold: h.sector === "Gold", times: year.length, last, coming, yearly, yield: h.value ? yearly / h.value : 0,
         missed: pays.find(p => p.exDay <= day && p.quantity <= 1e-9) };
     });
     const coming = stocks.flatMap(s => s.coming).sort((a, b) => (a.payDay < b.payDay ? -1 : a.payDay > b.payDay ? 1 : b.gbp - a.gbp));

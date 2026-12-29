@@ -57,9 +57,10 @@ export function drawDividends(folio) {
     row.sorts = { name: s.label, times: s.times, each: s.last ? s.last.amount * folio.rate(folio.all.get(s.symbol), folio.now) : 0, cutoff: cutoff ? noon(cutoff.exDay) : Infinity, year: s.yearly, yield: s.yield };
     return row;
   }));
-  const none = stocks.filter(s => !payers.includes(s) && !s.fund).map(s => s.label), funds = stocks.filter(s => s.fund && !payers.includes(s)).map(s => s.label);
+  const none = stocks.filter(s => !payers.includes(s) && !s.fund).map(s => s.label), funds = stocks.filter(s => s.fund && !s.gold && !payers.includes(s)).map(s => s.label), gold = stocks.filter(s => s.gold).map(s => s.label);
   $("dividends-rest").textContent = [none.length ? `${listed(none)} ${none.length === 1 ? "hasn't" : "haven't"} paid a dividend in the past year.` : "",
-    funds.length ? `${listed(funds)} reinvests its dividends inside the fund, so they show up in its price instead.` : ""].filter(Boolean).join(" ");
+    funds.length ? `${listed(funds)} ${funds.length === 1 ? "reinvests its" : "reinvest their"} dividends inside the fund, so they show up in the price instead.` : "",
+    gold.length ? `${listed(gold)} ${gold.length === 1 ? "is" : "are"} gold, which doesn't pay any.` : ""].filter(Boolean).join(" ");
 
   const got = new Map();
   for (const p of folio.payouts) { const g = got.get(p.symbol) ?? { gbp: 0, times: 0, last: 0 }; got.set(p.symbol, { gbp: g.gbp + p.gbp, times: g.times + 1, last: Math.max(g.last, p.ts) }); }

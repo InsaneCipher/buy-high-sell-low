@@ -61,6 +61,21 @@ export function spin() {
   if (still) { before = performance.now(); requestAnimationFrame(roll); }
 }
 
+/** A small ring of the same slices, for choosing between pies. */
+export function ring(items) {
+  const node = svg("svg", { class: "ring", viewBox: `${CX - RIM} ${CY - RIM} ${2 * RIM} ${2 * RIM}`, "aria-hidden": "true" });
+  const total = items.reduce((sum, i) => sum + i.value, 0), scale = extremes(items);
+  let angle = 0;
+  for (const i of items) {
+    const g = svg("g", { class: `slice ${tone(i.change)}` }), to = angle + i.value / total * 2 * Math.PI;
+    g.style.setProperty("--heat", heat(i.change, scale));
+    g.append(svg("path", { class: "wedge", d: slice(angle, to) }));
+    node.append(g);
+    angle = to;
+  }
+  return node;
+}
+
 /**
  * items: { symbol, label, value, change }, biggest first. `describe` gives the
  * three lines for the middle and a spoken label; it's called with null for the

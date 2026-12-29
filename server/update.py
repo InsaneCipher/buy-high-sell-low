@@ -1,23 +1,29 @@
 """Fetch your portfolio and save it to data/local.json.
 
-    python update.py
+    python update.py           fetch everything, and update your server too if you've logged in
+    python update.py login     let this computer update your server. You only do this once
+    python update.py logout    stop it doing that
 
 This one file does everything, and yfinance is all it needs installed:
   1. reads your Trading 212 exports (CSV) from data/trading212/
   2. downloads prices from Yahoo Finance into data/portfolio.db
   3. once a day, downloads results dates, dividends and what your funds hold
   4. writes data/local.json for the site
+  5. on your own computer, sends your exports and pies to your server
 
 The data folder sits next to this file. It's safe to run every few minutes:
 trades are never counted twice, and a failed download keeps the last prices.
 """
 import csv
+import getpass
 import json
 import math
 import os
 import sqlite3
 import sys
 import time
+import urllib.error
+import urllib.request
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -29,6 +35,8 @@ DB, LOCAL, EXPORTS = DATA / "portfolio.db", DATA / "local.json", DATA / "trading
 SYMBOLS = DATA / "symbols.json"
 # Which stocks are in your pies, e.g. {"My pie": ["NVDA", "AAPL", "MSFT"]}
 PIES = DATA / "pies.json"
+# Your server, and the login that lets this computer send it files
+SERVER, UPLOAD_TOKEN = "https://stocks.hyperionserver.uk", DATA / "upload-token"
 
 SCHEMA = """
 -- Everything the site needs. Times are UTC. The database stays on your machine.
@@ -120,11 +128,16 @@ IGNORED = ("deposit", "withdrawal", "dividend", "interest", "lending", "currency
 FX = {"USD": ("GBPUSD=X", "Pound to dollar"), "EUR": ("GBPEUR=X", "Pound to euro")}
 EURO_SUFFIX = {"NL": ".AS", "DE": ".DE", "FR": ".PA", "ES": ".MC", "IT": ".MI", "BE": ".BR",
                "FI": ".HE", "PT": ".LS", "AT": ".VI", "IE": ".IR"}
-# Yahoo gives a country for companies but not for funds. These two follow the S&P 500.
-FUND_COUNTRY = {"VUAG.L": "United States", "VUSA.L": "United States"}
+# Yahoo gives a country for companies but not for funds.
+FUND_COUNTRY = {"VUAG.L": "United States", "VUSA.L": "United States", "VUKG.L": "United Kingdom",
+                "VFEG.L": "Emerging markets", "VALL.L": "Worldwide", "VAGS.L": "Worldwide", "SGLN.L": "Worldwide"}
+# Funds that hold something other than companies, so there are none to look up.
+NOT_SHARES = {"SGLN.L": "Gold", "VAGS.L": "Bonds"}
 # If Yahoo doesn't know what's in a fund, ask about one that holds the same shares.
 # VUSA is VUAG with its dividends paid out, and VOO follows the same index.
-SAME_SHARES = {"VUAG.L": ("VUSA.L", "VOO"), "VUSA.L": ("VUAG.L", "VOO")}
+# The same goes for VUKG and VUKE, VFEG and VFEM, and VALL and VT.
+SAME_SHARES = {"VUAG.L": ("VUSA.L", "VOO"), "VUSA.L": ("VUAG.L", "VOO"), "VUKG.L": ("VUKE.L",),
+               "VFEG.L": ("VFEM.L",), "VALL.L": ("VT",)}
 
 
 # ---- 1. Trades ----
@@ -421,12 +434,22 @@ def announced_dividends(ticker, today):
         return []
 
 
+def note_known_funds():
+    """Save what this file already knows about your funds, so it's there even when Yahoo isn't answering."""
+    with closing(sqlite3.connect(DB)) as db, db:
+        for symbol, country in FUND_COUNTRY.items():
+            if db.execute("SELECT 1 FROM instruments WHERE symbol=?", (symbol,)).fetchone():
+                db.execute("INSERT OR IGNORE INTO details (symbol) VALUES (?)", (symbol,))
+                db.execute("UPDATE details SET is_fund=1, country=?, sector=COALESCE(?, sector) WHERE symbol=?",
+                           (country, NOT_SHARES.get(symbol), symbol))
+
+
 def update_details(yf, db, symbol):
     options, ticker = strict(yf), yf.Ticker(symbol)
     info = ticker.info or {}
     if not info.get("quoteType"):
         raise ValueError("Yahoo sent an empty answer")
-    is_fund = info["quoteType"] in ("ETF", "MUTUALFUND")
+    is_fund = info["quoteType"] in ("ETF", "MUTUALFUND") or symbol in NOT_SHARES
 
     history = ticker.history(period="2y", interval="1d", auto_adjust=False, actions=True, **options)
     scale = 0.01 if (ticker.history_metadata or {}).get("currency") in ("GBp", "GBX") else 1
@@ -445,7 +468,7 @@ def update_details(yf, db, symbol):
     dates = (None,) * 5 if is_fund else company_details(ticker)
     db.execute("INSERT OR IGNORE INTO details (symbol) VALUES (?)", (symbol,))
     db.execute("UPDATE details SET is_fund=?, sector=COALESCE(?, sector), country=COALESCE(?, country) WHERE symbol=?",
-               (int(is_fund), info.get("sector"), FUND_COUNTRY.get(symbol) if is_fund else info.get("country"), symbol))
+               (int(is_fund), NOT_SHARES.get(symbol) or info.get("sector"), FUND_COUNTRY.get(symbol) if is_fund else info.get("country"), symbol))
     # Keep the last known dates when Yahoo leaves them out.
     if dates[0]:
         db.execute("UPDATE details SET results_from=?, results_to=?, results_estimated=? WHERE symbol=?",
@@ -455,6 +478,8 @@ def update_details(yf, db, symbol):
 
     if not is_fund:
         return f"results {dates[0] or 'not announced'}"
+    if symbol in NOT_SHARES:
+        return NOT_SHARES[symbol].lower()
     parts, source = fund_parts(yf, symbol)
     db.execute("DELETE FROM fund_parts WHERE fund=?", (symbol,))
     db.executemany("INSERT OR REPLACE INTO fund_parts VALUES (?,?,?,?,?)", [(symbol, *p) for p in parts])
@@ -467,14 +492,17 @@ def fetch_details():
     import yfinance as yf
 
     # Change this name whenever update_details collects something new, so it's fetched straight away.
-    due_key = "details2"
+    due_key = "details3"
     now = datetime.now(timezone.utc)
     tomorrow = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     done = failures = 0
     with closing(sqlite3.connect(DB)) as db:
         later = {key: int(value) for key, value in db.execute(
             "SELECT key, value FROM meta WHERE key LIKE ?", (due_key + ":%",))}
-        due = [symbol for symbol, in db.execute("SELECT symbol FROM instruments WHERE kind='holding' ORDER BY symbol")
+        due = [symbol for symbol, in db.execute(
+                   # Anything never fetched goes first, in case Yahoo stops answering part way.
+                   "SELECT symbol FROM instruments LEFT JOIN details USING (symbol) WHERE kind='holding' ORDER BY "
+                   "sector IS NOT NULL OR symbol IN (SELECT fund FROM fund_parts), symbol")
                if later.get(f"{due_key}:{symbol}", 0) <= now.timestamp()]
         if due:
             print("Fetching results dates, dividends and funds:")
@@ -488,7 +516,8 @@ def fetch_details():
                     again, done, failures = tomorrow, done + 1, 0
                 except Exception as error:
                     failures += 1
-                    print(f"  {symbol}: failed, trying again in an hour. {error}")
+                    print(f"  {symbol}: failed, trying again in an hour. {type(error).__name__}: {error}")
+                    time.sleep(5)
                 time.sleep(0.3)
             with db:
                 db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (f"{due_key}:{symbol}", str(int(again.timestamp()))))
@@ -532,6 +561,11 @@ def load(db):
     for symbol, label, name, currency, kind in db.execute(
             "SELECT symbol, label, name, currency, kind FROM instruments"):
         daily = db.execute("SELECT day, close FROM prices_1d WHERE symbol=? ORDER BY day", (symbol,)).fetchall()
+        if not daily and kind == "holding":
+            # Yahoo hasn't sent any yet, so use what you paid. One new stock shouldn't hold up the rest.
+            daily = db.execute("SELECT date(ts, 'unixepoch') AS day, price FROM trades WHERE symbol=? "
+                               "GROUP BY day ORDER BY day", (symbol,)).fetchall()
+            print(f"  {symbol}: no prices yet, so it's shown at the price you paid.")
         # This week of minutes, plus the week before to compare it with.
         minute = db.execute(
             "SELECT ts / 60, close FROM prices_1m WHERE symbol=? AND ts > "
@@ -586,15 +620,93 @@ def write_json():
     print(f"Wrote {LOCAL}, with prices up to {datetime.fromtimestamp(payload['updated']):%a %d %b, %H:%M}.")
 
 
-def only_one_at_a_time():
-    """Stop here if the last run is still going, so cron jobs don't pile up."""
+# ---- 5. Your server ----
+
+class ServerProblem(Exception):
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
+
+
+def ask_server(path, body=None, token=None):
+    headers = {"User-Agent": "buy-high-sell-low", "Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(SERVER + path, None if body is None else json.dumps(body).encode("utf-8"), headers)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as reply:
+            return json.loads(reply.read())
+    except urllib.error.HTTPError as error:
+        try:
+            message = str(json.loads(error.read())["detail"])
+        except (ValueError, KeyError, TypeError):
+            message = f"it answered with error {error.code}"
+        raise ServerProblem(message, error.code) from None
+    except (OSError, ValueError) as error:
+        raise ServerProblem(f"it didn't answer ({error})") from None
+
+
+def log_in():
+    if not sys.stdin.isatty():
+        sys.exit("Run this in a terminal, so your password stays hidden. In PyCharm that's the Terminal tab, not Run.")
+    password = getpass.getpass("Your site's password (nothing shows as you type): ")
+    try:
+        token = ask_server("/login", {"password": password, "upload": True})["token"]
+        ask_server("/upload", token=token)  # an older api.py would hand out an ordinary login
+    except ServerProblem as problem:
+        sys.exit("Your server needs the new api.py first. Copy it over and restart it." if problem.status in (404, 405)
+                 else f"That didn't work: {problem}")
+    DATA.mkdir(exist_ok=True)
+    UPLOAD_TOKEN.write_text(token, "utf-8")
+    print("Done. From now on, running update.py here updates your server too.")
+
+
+def send_to_server():
+    """Send your exports and pies, then wait while the server fetches its own prices."""
+    if not UPLOAD_TOKEN.exists():
+        if not (DATA / "auth.db").exists():  # the server itself has nowhere to send them
+            print("Your server wasn't updated. To do that from here too, run this once in a terminal: python update.py login")
+        return
+    token = UPLOAD_TOKEN.read_text("utf-8").strip()
+    body = {"exports": {path.name: path.read_bytes().decode("utf-8-sig") for path in sorted(EXPORTS.glob("*.csv"))}}
+    for key, path in (("pies", PIES), ("symbols", SYMBOLS)):
+        if path.exists():
+            try:
+                body[key] = json.loads(path.read_text("utf-8-sig"))
+            except ValueError as error:
+                sys.exit(f"Your server wasn't updated, because {path} isn't written correctly: {error}")
+    try:
+        saved = ask_server("/upload", body, token)["saved"]
+        print(f"Sent to your server: {', '.join(saved) or 'nothing new'}. It's fetching prices now...", flush=True)
+        for _ in range(100):
+            time.sleep(3)
+            progress = ask_server("/upload", token=token)
+            if not progress["running"]:
+                break
+        else:
+            print("It's still going, so check the site in a few minutes.")
+            return
+        # Only repeat the lines worth reading.
+        notable = [line for line in progress["log"] if "failed" in line or "Check " in line or "no prices yet" in line]
+        if progress["ok"]:
+            print("Your server is up to date.", *notable, sep="\n")
+        else:
+            print("Your server got the files, but its update didn't finish:", *progress["log"][-12:], sep="\n")
+    except ServerProblem as problem:
+        if problem.status == 401:
+            sys.exit("Your server wants you to log in again. In a terminal, run: python update.py login")
+        sys.exit(f"Your server wasn't updated: {problem}")
+
+
+def only_one_at_a_time(wait=False):
+    """Stop here if the last run is still going, so cron jobs don't pile up. An upload waits its turn instead."""
     try:
         import fcntl
     except ImportError:
         return None  # Windows, where nothing runs this on a timer
     lock = (DATA / ".lock").open("w")
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(lock, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         sys.exit("The last run hasn't finished yet, so this one stopped.")
     return lock
@@ -602,14 +714,30 @@ def only_one_at_a_time():
 
 def main():
     os.umask(0o077)  # on Linux, only your user can read the files
+    command = sys.argv[1] if len(sys.argv) > 1 else ""
+    if command == "login":
+        return log_in()
+    if command == "logout":
+        UPLOAD_TOKEN.unlink(missing_ok=True)
+        return print("Done. Running update.py here no longer updates your server.")
+    if command not in ("", "wait"):
+        sys.exit(__doc__)
     EXPORTS.mkdir(parents=True, exist_ok=True)
-    lock = only_one_at_a_time()  # held until the script ends
+    lock = only_one_at_a_time(wait=command == "wait")  # held until the script ends
     print(f"{datetime.now():%Y-%m-%d %H:%M:%S}")
-    import_trades()
-    fetch_prices()
-    write_json()  # prices first, so the slower daily details never hold them up
-    if fetch_details():
-        write_json()
+    import_trades()  # stops here if a file has a problem, so a bad one is never sent
+    problem = None
+    try:
+        note_known_funds()
+        fetch_prices()
+        write_json()  # prices first, so the slower daily details never hold them up
+        if fetch_details():
+            write_json()
+    except SystemExit as stopped:  # Yahoo not answering here shouldn't keep your server from its files
+        problem = stopped
+    send_to_server()
+    if problem:
+        raise problem
 
 
 if __name__ == "__main__":
